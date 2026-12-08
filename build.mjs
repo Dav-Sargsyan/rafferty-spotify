@@ -1,7 +1,9 @@
 // Сборка Rafferty в один файл без зависимостей.
 //   node build.mjs         — dist/rafferty.js
 //   node build.mjs --dev   — то же + отчёт на локальный dev-сервер (tools/dev-server.mjs)
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
+//   node build.mjs --release — то же + release/: rafferty.zip, .sha256, RaffertySetup.exe
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -52,3 +54,35 @@ if (process.platform === "win32") {
   } else console.log("csc.exe не найден: аудиомодуль не собран");
 }
 console.log(`dist/rafferty.js  ${(out.length / 1024).toFixed(1)} КБ${dev ? "  (dev)" : ""}`);
+
+// node build.mjs --release — файлы релиза в release/:
+//   rafferty.zip (+ .sha256) для однострочника и автообновления,
+//   RaffertySetup.exe — установщик с этим же архивом внутри.
+if (process.argv.includes("--release")) {
+  if (dev) throw new Error("--release собирается без --dev");
+  const audio = join(root, "bin", "rafferty-audio.exe");
+  if (!existsSync(audio)) throw new Error("нет bin/rafferty-audio.exe");
+  const rel = join(root, "release");
+  const stage = join(rel, "pkg");
+  rmSync(rel, { recursive: true, force: true });
+  mkdirSync(join(stage, "bin"), { recursive: true });
+  cpSync(dist, join(stage, "dist"), { recursive: true });
+  cpSync(audio, join(stage, "bin", "rafferty-audio.exe"));
+  cpSync(join(root, "tools", "rafferty.ps1"), join(stage, "rafferty.ps1"));
+  const zip = join(rel, "rafferty.zip");
+  // ZipFile.CreateFromDirectory пишет пути через «/», как ждут Expand-Archive и установщик
+  execFileSync("powershell.exe", ["-NoProfile", "-Command",
+    `[AppContext]::SetSwitch('Switch.System.IO.Compression.ZipFile.UseBackslash', $false); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory('${stage}', '${zip}', 'Optimal', $false)`], { stdio: "inherit" });
+  rmSync(stage, { recursive: true, force: true });
+  const sha = createHash("sha256").update(readFileSync(zip)).digest("hex");
+  writeFileSync(join(rel, "rafferty.zip.sha256"), sha);
+
+  const csc = join(process.env.WINDIR || "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+  const setup = join(root, "tools", "setup");
+  execFileSync(csc, ["/nologo", "/target:winexe", "/optimize",
+    "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
+    "/win32icon:" + join(setup, "rafferty.ico"), "/win32manifest:" + join(setup, "app.manifest"),
+    "/resource:" + zip + ",rafferty.zip",
+    "/out:" + join(rel, "RaffertySetup.exe"), join(setup, "RaffertySetup.cs")], { stdio: "inherit" });
+  console.log(`release/  rafferty.zip ${(readFileSync(zip).length / 1024).toFixed(0)} КБ, sha256 ${sha.slice(0, 12)}…, RaffertySetup.exe`);
+}

@@ -42,9 +42,12 @@
   transition: opacity 0.4s var(--raf-ease), background-color 0.2s;
 }
 .raf-brand.is-placed { opacity: 1; }
-.raf-brand .raf-wordmark-short { display: none; }
-.raf-brand.is-compact .raf-wordmark-full { display: none; }
-.raf-brand.is-compact .raf-wordmark-short { display: inline; }
+.raf-brand .raf-brand-icon { display: none; color: var(--raf-accent, #a78bfa); filter: drop-shadow(0 0 8px rgba(var(--raf-accent-rgb, 167, 139, 250), 0.5)); }
+.raf-brand .raf-brand-icon svg { display: block; fill: currentColor; }
+.raf-brand.is-compact { padding-left: 6px; padding-right: 6px; }
+.raf-brand.is-compact .raf-wordmark-full, .raf-brand.is-compact .raf-brand-dot { display: none; }
+.raf-brand.is-compact .raf-brand-icon { display: block; }
+.raf-brand.is-compact.has-error .raf-brand-icon { color: #ff5470; }
 .raf-brand.is-hidden { visibility: hidden; }
 .raf-brand .raf-wordmark { font-size: 30px; line-height: 1; padding-top: 4px; filter: drop-shadow(0 0 10px rgba(var(--raf-accent-rgb, 167, 139, 250), 0.35)); }
 .raf-brand:hover { background: rgba(255, 255, 255, 0.06); }
@@ -216,6 +219,14 @@
 .raf-muted { margin: 0; font: 400 13px/1.5 var(--raf-font); color: rgba(255, 255, 255, 0.55); }
 .raf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .raf-row .raf-input { flex: 1 1 260px; }
+.raf-pop-menu { display: grid; gap: 6px; min-width: 240px; }
+.raf-pop-menu .raf-btn { justify-content: flex-start; }
+.raf-pop-title { font: 700 13px var(--raf-font); color: rgba(255, 255, 255, 0.6); padding: 0 2px 4px; }
+.raf-listrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); font: 500 13px var(--raf-font); color: #fff; }
+.raf-listrow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.raf-wrap { flex-wrap: wrap; }
+.raf-cssbox { min-height: 140px; margin: 0 0 10px; line-height: 1.5; }
+.raf-setting .raf-slider-row { min-width: 260px; }
 
 .raf-section { display: flex; flex-direction: column; gap: 10px; }
 .raf-section h2 { margin: 6px 0 0; font: 800 17px var(--raf-font); }

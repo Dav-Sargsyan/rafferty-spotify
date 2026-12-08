@@ -88,6 +88,15 @@
 .raf-ly-bar::before { content: ""; position: absolute; inset: -8px 0; }
 .raf-ly-barfill { height: 100%; border-radius: 5px; background: #fff; transform-origin: left center; transform: scaleX(0); will-change: transform; }
 .raf-ly-bar:hover .raf-ly-barfill { background: var(--ly-accent); }
+/* Волна: та же полоса, но выше и без фона */
+.raf-ly-wavecv { display: block; pointer-events: none; }
+.raf-ly-bar > .raf-ly-wavecv, .raf-ly-wavefill { display: none; }
+.raf-ly-bar.has-wave { height: 44px; background: none; border-radius: 0; }
+.raf-ly-bar.has-wave .raf-ly-barfill { display: none; }
+.raf-ly-bar.has-wave > .raf-ly-wavecv { display: block; position: absolute; inset: 0; }
+.raf-ly-bar.has-wave .raf-ly-wavefill { display: block; position: absolute; inset: 0; overflow: hidden; transform: translateX(-100%); will-change: transform; }
+.raf-ly-wavefill-in { position: absolute; inset: 0; transform: translateX(100%); will-change: transform; filter: drop-shadow(0 0 6px rgba(var(--ly-accent-rgb, 255, 255, 255), 0.55)); }
+.raf-ly-bar.has-wave:hover .raf-ly-wavefill-in { filter: drop-shadow(0 0 10px rgba(var(--ly-accent-rgb, 255, 255, 255), 0.9)); }
 .raf-ly-times { display: flex; justify-content: space-between; margin-top: 8px; font: 600 12px var(--raf-font); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.55); }
 .raf-ly-controls { display: flex; align-items: center; justify-content: center; gap: 22px; }
 .raf-ly-ctl { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: rgba(255, 255, 255, 0.8); cursor: pointer; transition: transform 0.15s, color 0.15s; }

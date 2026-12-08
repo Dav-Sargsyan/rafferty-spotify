@@ -27,6 +27,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Вывод читает RaffertySetup.exe: русский текст по каналу — в UTF-8
+try { if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } } catch { }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 $RaffHome  = Join-Path $env:LOCALAPPDATA 'rafferty-spotify'
@@ -43,6 +45,7 @@ $BinDir    = Join-Path $RaffHome 'bin'
 $AudioExe  = Join-Path $BinDir 'rafferty-audio.exe'
 $RunKey    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunName   = 'RaffertySpotify'
+$UninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RaffertySpotify'
 $DefaultRepo = 'Dav-Sargsyan/rafferty-spotify'
 $UpdateLog = Join-Path $RaffHome 'update.log'
 
@@ -198,6 +201,11 @@ function Install {
   }
   Set-Content (Join-Path $RaffHome 'installed-for.txt') $ver -Encoding ascii
   Sync-Home $files
+  # Поставили через RaffertySetup.exe: версия в «Установленных приложениях» идёт за автообновлением
+  if (Test-Path $UninstKey) {
+    $dv = Join-Path $RaffHome 'dist\version.txt'
+    if (Test-Path $dv) { Set-ItemProperty -Path $UninstKey -Name DisplayVersion -Value ([IO.File]::ReadAllText($dv).Trim()) }
+  }
   if (-not $NoAudio) { Install-Audio }
   Write-Log "установлен в Spotify $ver"
   Write-Host "  [ok] Rafferty установлен в Spotify $ver" -ForegroundColor Green
@@ -329,6 +337,7 @@ function Uninstall {
   Remove-ItemProperty -Path $RunKey -Name $RunName -ErrorAction SilentlyContinue
   Remove-ItemProperty -Path $RunKey -Name 'RaffertyAudio' -ErrorAction SilentlyContinue
   Remove-Item $AudioExe -Force -ErrorAction SilentlyContinue
+  Remove-Item $UninstKey -Recurse -ErrorAction SilentlyContinue
   Write-Host '  [ok] Rafferty удалён, Spotify в исходном виде' -ForegroundColor Green
   if (-not $NoRestart) { Start-Process $SpotifyExe }
 }

@@ -76,16 +76,20 @@ plugins.define({
       if (!ctx.get("muteAds") || !pb) return;
       const ad = player.isAd(s);
       if (ad && mutedFrom === null) {
-        mutedFrom = pb.getVolume();
+        // getVolume асинхронный: пока ждём ответ, помечаем «глушим» (-1)
+        mutedFrom = -1;
+        const v = Number(await pb.getVolume());
+        if (mutedFrom !== -1) return;          // реклама кончилась, пока ждали
+        mutedFrom = Number.isFinite(v) ? v : 1;
         stats.muted++;
         await pb.setVolume(0);
       } else if (!ad && mutedFrom !== null) {
         const v = mutedFrom;
         mutedFrom = null;
-        await pb.setVolume(v);
+        if (v >= 0) await pb.setVolume(v);
       }
     });
-    ctx.onStop(() => { if (mutedFrom !== null && pb) pb.setVolume(mutedFrom); });
+    ctx.onStop(() => { if (mutedFrom !== null && mutedFrom >= 0 && pb) pb.setVolume(mutedFrom); });
 
     if (DEV) R.devTests.adblock = async () => ({ disabled: stats.disabled, hiddenNow: document.querySelectorAll(AD_SELECTORS.join(",")).length });
   },
