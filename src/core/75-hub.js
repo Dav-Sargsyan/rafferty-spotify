@@ -224,20 +224,88 @@ function pageThemes() {
       h("div", { class: "raf-theme-meta" }, h("b", null, t.name), h("span", null, t.note)),
       t.id === cur ? h("span", { class: "raf-theme-check" }, icon("check", 14)) : null)));
 
+  // Своя тема: 5 цветов. Пустые (панели, текст) подбираются от фона автоматически.
   const c = themes.custom();
-  const bg = h("input", { type: "color", class: "raf-color", value: c.bg });
-  const ac = h("input", { type: "color", class: "raf-color", value: c.accent });
-  const upd = () => { themes.setCustom({ bg: bg.value, accent: ac.value }); if (themes.currentId() !== "custom") themes.set("custom"); };
-  bg.addEventListener("change", () => { upd(); hub.render(); });
-  ac.addEventListener("change", () => {
-    // Выбрали акцент сами — обложка не должна его перебивать
-    if (settings.get("theme:coverAccent", false)) {
-      settings.set("theme:coverAccent", false);
-      R.toast("«Акцент из обложки» выключен: теперь акцент ваш");
-    }
-    upd();
-    hub.render();
-  });
+  const shown = themes.resolve("custom");
+  const colorField = (key, label) => {
+    const inp = h("input", { type: "color", class: "raf-color", value: c[key] || shown[key] });
+    inp.addEventListener("change", () => {
+      if (key === "accent" && settings.get("theme:coverAccent", false)) {
+        // Выбрали акцент сами — обложка не должна его перебивать
+        settings.set("theme:coverAccent", false);
+        R.toast("«Акцент из обложки» выключен: теперь акцент ваш");
+      }
+      themes.setCustom({ ...themes.custom(), [key]: inp.value });
+      if (themes.currentId() !== "custom") themes.set("custom");
+      hub.render();
+    });
+    return h("label", { class: "raf-colorlabel" }, inp, label);
+  };
+  const customRow = h("div", { class: "raf-row raf-wrap" },
+    colorField("bg", "Фон"), colorField("surface", "Панели"), colorField("accent", "Акцент"), colorField("text", "Текст"), colorField("sub", "Второй текст"),
+    ui.button("Авто-подбор", () => { const x = themes.custom(); themes.setCustom({ bg: x.bg, accent: x.accent }); hub.render(); }, { iconName: "pulse" }));
+
+  // Фон приложения
+  const L = themes.look();
+  const lookRow = (label, hint, control) => h("div", { class: "raf-setting" },
+    h("div", { class: "raf-setting-text" }, h("div", { class: "raf-setting-label" }, label), hint ? h("div", { class: "raf-setting-hint" }, hint) : null), control);
+  const withGlass = (patch) => (themes.look().glass === 0 && patch.bgMode && patch.bgMode !== "theme" ? { ...patch, glass: 40 } : patch);
+  const setLook = (patch, rerender) => { themes.setLook(withGlass(patch)); if (rerender) hub.render(); };
+  const modeSel = ui.select([
+    { value: "theme", label: "Цвет темы" },
+    { value: "gradient", label: "Градиент" },
+    { value: "image", label: "Своя картинка" },
+    { value: "cover", label: "Обложка трека" },
+  ], L.bgMode, (v) => setLook({ bgMode: v }, true));
+  const bgSection = [lookRow("Фон приложения", "Виден за панелями, если сделать их прозрачными", modeSel)];
+  if (L.bgMode === "gradient") {
+    const g2 = h("input", { type: "color", class: "raf-color", value: L.grad2 });
+    g2.addEventListener("change", () => setLook({ grad2: g2.value }));
+    bgSection.push(lookRow("Второй цвет градиента", null, g2));
+    bgSection.push(lookRow("Угол градиента", null, ui.slider({ min: 0, max: 360, step: 15, value: L.gradAngle, format: (v) => v + "°", onChange: (v) => setLook({ gradAngle: v }) })));
+  }
+  if (L.bgMode === "image") {
+    const url = h("input", { type: "text", class: "raf-input", placeholder: "https://… ссылка на картинку", value: L.image.startsWith("data:") ? "" : L.image });
+    url.addEventListener("change", () => setLook({ image: url.value.trim() }));
+    const file = h("input", { type: "file", accept: "image/*", style: { display: "none" } });
+    file.addEventListener("change", async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      try { setLook({ image: await shrinkImage(f) }, true); R.toast("Фон обновлён"); }
+      catch (e) { R.toast("Не удалось открыть картинку: " + e.message, { kind: "error" }); }
+    });
+    bgSection.push(lookRow("Картинка", L.image.startsWith("data:") ? "Сейчас: картинка из файла" : "Ссылка или файл с компьютера",
+      h("div", { class: "raf-row" }, url, file, ui.button("Файл…", () => file.click(), { iconName: "file" }))));
+  }
+  if (L.bgMode !== "theme") {
+    bgSection.push(lookRow("Затемнение", null, ui.slider({ min: 0, max: 90, step: 5, value: L.dim, format: (v) => v + "%", onChange: (v) => setLook({ dim: v }) })));
+    bgSection.push(lookRow("Размытие", null, ui.slider({ min: 0, max: 60, step: 2, value: L.blur, format: (v) => v + " px", onChange: (v) => setLook({ blur: v }) })));
+  }
+  bgSection.push(lookRow("Прозрачность панелей", "0% — обычные панели. Больше — сквозь них виден фон", ui.slider({ min: 0, max: 90, step: 5, value: L.glass, format: (v) => v + "%", onChange: (v) => setLook({ glass: v }) })));
+  bgSection.push(lookRow("Шрифт интерфейса", null, ui.select(themes.fonts, L.font, (v) => setLook({ font: v }))));
+
+  // Свой CSS
+  const css = h("textarea", { class: "raf-input raf-textarea raf-cssbox", spellcheck: "false", placeholder: "/* Например: */\n.main-view-container { border-radius: 16px; }" });
+  css.value = L.css;
+  const cssSection = h("section", { class: "raf-section" }, h("h2", null, "Свой CSS"),
+    css,
+    h("div", { class: "raf-row" },
+      ui.button("Применить", () => { themes.setLook({ css: css.value }); R.toast("CSS применён"); }, { kind: "primary", iconName: "check" }),
+      ui.button("Очистить", () => { css.value = ""; themes.setLook({ css: "" }); })));
+
+  // Поделиться темой
+  const code = h("input", { type: "text", class: "raf-input", placeholder: "Вставьте код темы RAFTHEME:…" });
+  const shareSection = h("section", { class: "raf-section" }, h("h2", null, "Поделиться темой"),
+    h("div", { class: "raf-row" },
+      ui.button("Скопировать код темы", async () => {
+        try { await navigator.clipboard.writeText(themes.exportCode()); R.toast("Код темы скопирован"); }
+        catch { code.value = themes.exportCode(); code.select(); R.toast("Скопируйте код из поля"); }
+      }, { iconName: "link" }),
+      code,
+      ui.button("Применить код", () => {
+        try { themes.importCode(code.value); hub.render(); R.toast("Тема применена"); }
+        catch (e) { R.toast(e.message, { kind: "error" }); }
+      })));
 
   const coverOn = settings.get("theme:coverAccent", false);
   const coverRow = h("div", { class: "raf-setting" },
@@ -250,9 +318,29 @@ function pageThemes() {
     ui.toggle(settings.get("theme:pageColors", false), (v) => settings.set("theme:pageColors", v)));
 
   return h("div", { class: "raf-page" }, grid,
-    h("section", { class: "raf-section" }, h("h2", null, "Своя тема"),
-      h("div", { class: "raf-row" }, h("label", { class: "raf-colorlabel" }, bg, "Фон"), h("label", { class: "raf-colorlabel" }, ac, "Акцент"))),
-    h("section", { class: "raf-section" }, h("h2", null, "Динамика"), coverRow, pageRow));
+    h("section", { class: "raf-section" }, h("h2", null, "Своя тема"), customRow),
+    h("section", { class: "raf-section" }, h("h2", null, "Фон и шрифт"), bgSection),
+    h("section", { class: "raf-section" }, h("h2", null, "Динамика"), coverRow, pageRow),
+    cssSection,
+    shareSection);
+}
+
+// Картинка из файла → JPEG до 1920 px, чтобы поместиться в настройки
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1920 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("формат не поддерживается")); };
+    img.src = url;
+  });
 }
 
 // ---------- Настройки ----------

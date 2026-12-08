@@ -15,55 +15,48 @@ function findForwardButton() {
   );
 }
 
-// Левый край ближайшего элемента верхней панели в промежутке (from, to) по горизонтали
-function topBarObstacle(from, to) {
-  let min = to;
-  for (const e of document.querySelectorAll("button, a, input, form, [role='search']")) {
-    if (e.closest("#raf-brand, #raf-hub, .raf-lyrics")) continue;
-    const r = e.getBoundingClientRect();
-    if (!r.width || r.top > 64 || r.bottom < 4) continue;
-    if (r.right > from && r.left < min) min = Math.max(from, r.left);
+// Свободно ли место на экране: смотрим, что реально нарисовано в этих точках
+// (скрытые и прозрачные элементы Spotify не мешают, в отличие от их размеров в DOM)
+const INTERACTIVE = "button, a, input, [role='button'], [role='search'], [role='combobox'], [role='link']";
+function isFree(x0, x1, y) {
+  for (let x = x0; x <= x1; x += 6) {
+    for (const e of document.elementsFromPoint(x, y)) {
+      if (e.closest("#raf-brand, #raf-hub, .raf-lyrics, .raf-popover")) continue;
+      if (e.closest(INTERACTIVE)) return false;
+      break;   // самый верхний чужой элемент не кнопка — точка свободна
+    }
   }
-  return min;
+  return true;
 }
 
 brand.place = () => {
   const el = brand.el;
   if (!el) return;
+  el.classList.remove("is-compact", "is-hidden");
   const fwd = findForwardButton();
   const r = fwd && fwd.getBoundingClientRect();
   if (!r || !r.width) {
     el.style.left = "112px";
     el.style.top = "32px";
-    el.classList.remove("is-compact", "is-hidden");
     el.classList.add("is-placed");
     return;
   }
-  const top = Math.round(r.top + r.height / 2) + "px";
+  const y = Math.round(r.top + r.height / 2);
   const left = Math.round(r.right + 14);
-  // В узком окне Spotify сдвигает «Главную» и поиск влево: полная надпись не влезает
-  const free = topBarObstacle(r.right, window.innerWidth) - left - 8;
-  el.classList.remove("is-compact", "is-hidden");
-  el.style.top = top;
+  el.style.top = y + "px";
   el.style.left = left + "px";
-  if (el.getBoundingClientRect().width > free) {
+  const fits = () => isFree(left, left + el.getBoundingClientRect().width + 6, y);
+  // В узком окне Spotify сдвигает «Главную» и поиск влево: тогда вместо надписи значок
+  if (!fits()) {
     el.classList.add("is-compact");
-    if (el.getBoundingClientRect().width > free) {
-      // Даже буква не влезает после стрелок: ставим её в промежуток перед стрелкой «назад»
+    if (!fits()) {
+      // Даже значок не влезает после стрелок: ставим его в промежуток перед стрелкой «назад»
       const back = document.querySelector('[data-testid="top-bar-back-button"]');
       const br = back && back.getBoundingClientRect();
-      let placed = false;
-      if (br && br.width) {
-        let prev = 0;
-        for (const e of document.querySelectorAll("button")) {
-          if (e.closest("#raf-brand")) continue;
-          const q = e.getBoundingClientRect();
-          if (q.width && q.top < 64 && q.right <= br.left && q.right > prev) prev = q.right;
-        }
-        const w = el.getBoundingClientRect().width;
-        if (br.left - prev - 8 >= w) { el.style.left = Math.round((prev + br.left - w) / 2) + "px"; placed = true; }
-      }
-      if (!placed) el.classList.add("is-hidden");
+      const w = el.getBoundingClientRect().width;
+      const x = br && br.width ? Math.round(br.left - w - 10) : -1;
+      if (x > 0 && isFree(x - 4, x + w + 4, y)) el.style.left = x + "px";
+      else el.classList.add("is-hidden");
     }
   }
   el.classList.add("is-placed");
@@ -83,7 +76,7 @@ brand.mount = () => {
   if (brand.el) return;
   brand.el = h("button", { id: "raf-brand", class: "raf-brand", "aria-label": "Открыть Rafferty", onClick: () => hub.toggle() },
     h("span", { class: "raf-wordmark raf-wordmark-full" }, "rafferty"),
-    h("span", { class: "raf-wordmark raf-wordmark-short" }, "r"),
+    h("span", { class: "raf-brand-icon" }, icon("logo", 18)),
     h("span", { class: "raf-brand-dot" }));
   document.body.append(brand.el);
   brand.place();
@@ -94,8 +87,12 @@ brand.unmount = () => { if (brand.el) { brand.el.remove(); brand.el = null; } };
 
 brand.init = () => {
   brand.mount();
-  let raf = 0;
-  const replace = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(brand.place); };
+  let raf = 0, late = 0;
+  // Spotify перестраивает верхнюю панель не сразу после resize: проверяем ещё раз чуть позже
+  const replace = () => {
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(brand.place);
+    clearTimeout(late); late = setTimeout(brand.place, 250);
+  };
   window.addEventListener("resize", replace, { passive: true });
   watch('[data-testid="top-bar-forward-button"], [data-testid="topbar"]', replace, { once: true });
   plugins.on("change", brand.updateHealth);

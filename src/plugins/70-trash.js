@@ -1,0 +1,109 @@
+// Корзина и автопропуск: треки и исполнители, которые вы больше не хотите слышать,
+// плюс правила (explicit, ремиксы, live, sped up, короткие). Проверка — на смене трека, без опроса.
+
+plugins.define({
+  id: "trash",
+  name: "Корзина и автопропуск",
+  category: "sound",
+  icon: "trash",
+  tags: ["пропуск", "skip", "бан", "explicit"],
+  description: "Скройте трек или исполнителя — Spotify будет пропускать их везде: в плейлистах, радио, миксах. Плюс автопропуск по правилам: explicit, ремиксы, live, sped up / slowed, слишком короткие. Кнопка у плеера и Ctrl+Shift+D.",
+  settings: [
+    { key: "explicit", type: "toggle", label: "Пропускать explicit (18+)", default: false },
+    { key: "remix", type: "toggle", label: "Пропускать ремиксы", default: false },
+    { key: "live", type: "toggle", label: "Пропускать live-версии", default: false },
+    { key: "speed", type: "toggle", label: "Пропускать sped up / slowed / nightcore", default: false },
+    { key: "minSec", type: "slider", label: "Пропускать короче", min: 0, max: 120, step: 10, default: 0, format: (v) => (v ? v + " с" : "выкл") },
+    { key: "words", type: "text", label: "Слова в названии", default: "", placeholder: "через запятую: acoustic, karaoke", hint: "Трек с любым из этих слов в названии пропускается" },
+    { key: "toast", type: "toggle", label: "Сообщать о пропуске", default: true },
+  ],
+
+  start(ctx) {
+    const tracks = () => ctx.get("tracks") || [];
+    const artists = () => ctx.get("artists") || [];
+    const save = (k, v) => { ctx.set(k, v); listeners.forEach((f) => f()); };
+    const listeners = new Set();
+
+    const reason = (item) => {
+      if (!item || !item.uri || player.isAd({ item })) return null;
+      if (tracks().some((t) => t.uri === item.uri)) return "трек в корзине";
+      const banned = (item.artists || []).find((a) => artists().some((b) => b.uri === a.uri));
+      if (banned) return `исполнитель ${banned.name} в корзине`;
+      const name = (item.name || "").toLowerCase();
+      const md = item.metadata || {};
+      if (ctx.get("explicit") && (item.isExplicit || md.is_explicit === "true")) return "explicit";
+      if (ctx.get("remix") && /\bremix\b|\bремикс/.test(name)) return "ремикс";
+      if (ctx.get("live") && /[(\[-]\s*live\b|\blive (at|from|in)\b|\(живое/.test(name)) return "live";
+      if (ctx.get("speed") && /sped ?up|slowed|nightcore|speed ?up|ускоренн|замедленн/.test(name)) return "sped up / slowed";
+      const min = ctx.get("minSec");
+      if (min && player.duration() && player.duration() < min * 1000) return `короче ${min} с`;
+      const words = (ctx.get("words") || "").toLowerCase().split(",").map((w) => w.trim()).filter(Boolean);
+      const w = words.find((x) => name.includes(x));
+      if (w) return `в названии «${w}»`;
+      return null;
+    };
+
+    let skipping = null;
+    const check = () => {
+      const item = player.item();
+      const why = reason(item);
+      if (!why || skipping === item.uri) return;
+      skipping = item.uri;
+      player.next();
+      if (ctx.get("toast")) R.toast(`Пропущено: ${item.name} — ${why}`, { ms: 2200 });
+    };
+    ctx.on(player, "songchange", () => { skipping = null; check(); });
+
+    const banTrack = (item = player.item()) => {
+      if (!item || !item.uri) return;
+      if (!tracks().some((t) => t.uri === item.uri)) save("tracks", [...tracks(), { uri: item.uri, name: item.name, artist: player.artists(item) }]);
+      R.toast(`«${item.name}» в корзине`);
+      if (player.item() && player.item().uri === item.uri) player.next();
+    };
+    const banArtist = (a) => {
+      if (!a || !a.uri) return;
+      if (!artists().some((x) => x.uri === a.uri)) save("artists", [...artists(), { uri: a.uri, name: a.name }]);
+      R.toast(`${a.name}: исполнитель в корзине`);
+      player.next();
+    };
+
+    // Кнопка у плеера
+    const btn = h("button", { class: "raf-np-btn", "aria-label": "Корзина", title: "В корзину (Ctrl+Shift+D)" }, icon("trash", 16));
+    btn.addEventListener("click", () => {
+      const item = player.item();
+      if (!item) return;
+      ui.popover(btn, h("div", { class: "raf-pop-menu" },
+        h("div", { class: "raf-pop-title" }, "Больше не играть"),
+        ui.button(`Трек «${item.name}»`, () => { ui.closePopover(); banTrack(item); }, { iconName: "trash" }),
+        (item.artists || []).map((a) => ui.button(`Исполнителя ${a.name}`, () => { ui.closePopover(); banArtist(a); }, { iconName: "eyeoff" }))));
+    });
+    const mount = () => {
+      const anchor = document.querySelector(".raf-np-btn:not([aria-label='Корзина'])") || document.querySelector('[data-testid="lyrics-button"]') || document.querySelector('[data-testid="control-button-queue"]');
+      if (anchor && anchor.parentElement && btn.nextElementSibling !== anchor) anchor.parentElement.insertBefore(btn, anchor);
+    };
+    ctx.watch('[data-testid="control-button-queue"]', mount);
+    ctx.onStop(() => { btn.remove(); ui.closePopover(); });
+    ctx.hotkey("ctrl+shift+d", () => banTrack(), "Текущий трек в корзину");
+
+    // Панель в карточке: что в корзине
+    this.panel = () => {
+      const box = h("div", { class: "raf-section" });
+      const paint = () => {
+        const t = tracks(), a = artists();
+        const row = (label, onRemove) => h("div", { class: "raf-listrow" }, h("span", null, label), ui.button("Вернуть", onRemove));
+        box.replaceChildren(
+          h("div", { class: "raf-setting-label" }, `В корзине: ${t.length} треков, ${a.length} исполнителей`),
+          ...a.map((x) => row("👤 " + x.name, () => save("artists", artists().filter((y) => y.uri !== x.uri)))),
+          ...t.map((x) => row(`♪ ${x.name} — ${x.artist}`, () => save("tracks", tracks().filter((y) => y.uri !== x.uri)))));
+      };
+      listeners.clear();
+      listeners.add(paint);
+      paint();
+      return box;
+    };
+    ctx.onStop(() => { this.panel = null; });
+
+    check();
+    if (DEV) R.devTests.trash = async () => ({ mounted: btn.isConnected, rulesOnCurrent: reason(player.item()) });
+  },
+});

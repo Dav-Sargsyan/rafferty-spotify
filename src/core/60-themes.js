@@ -12,8 +12,28 @@ const THEMES = [
   { id: "fjord", name: "Fjord", note: "Спокойный холодный", bg: "#1b202a", surface: "#252c39", accent: "#88c0d0", text: "#eceff4", sub: "#a3adc2" },
   { id: "crimson", name: "Crimson", note: "Красный неон", bg: "#0e0708", surface: "#1c0f11", accent: "#ff3b4e", text: "#fff0f1", sub: "#bf9a9e" },
   { id: "mono", name: "Mono", note: "Чёрно-белая", bg: "#000000", surface: "#121212", accent: "#ffffff", text: "#ffffff", sub: "#9a9a9a" },
-  { id: "custom", name: "Своя", note: "Свои цвета фона и акцента" },
+  { id: "dracula", name: "Dracula", note: "Классика для ночи", bg: "#1e1f29", surface: "#282a36", accent: "#bd93f9", text: "#f8f8f2", sub: "#a4a8c2" },
+  { id: "catppuccin", name: "Catppuccin", note: "Мягкая пастель", bg: "#1e1e2e", surface: "#2a2b3c", accent: "#cba6f7", text: "#cdd6f4", sub: "#a6adc8" },
+  { id: "tokyo", name: "Tokyo Night", note: "Неон ночного города", bg: "#1a1b26", surface: "#24283b", accent: "#7aa2f7", text: "#c0caf5", sub: "#9aa5ce" },
+  { id: "gruvbox", name: "Gruvbox", note: "Тёплый ретро", bg: "#1d2021", surface: "#282828", accent: "#fabd2f", text: "#ebdbb2", sub: "#a89984" },
+  { id: "matcha", name: "Matcha", note: "Зелёный чай", bg: "#0f1410", surface: "#1a2219", accent: "#9ccc65", text: "#eef5e9", sub: "#9fb39a" },
+  { id: "coffee", name: "Coffee", note: "Кофе с молоком", bg: "#16110d", surface: "#241b15", accent: "#d4a373", text: "#f5ebe0", sub: "#bfa892" },
+  { id: "neon", name: "Neon", note: "Киберпанк", bg: "#07070d", surface: "#12121f", accent: "#00f0ff", text: "#eafcff", sub: "#8aa6b3" },
+  { id: "custom", name: "Своя", note: "Свои цвета: фон, панели, акцент, текст" },
 ];
+
+const FONTS = [
+  { value: "", label: "Как в Spotify" },
+  { value: "Segoe UI Variable Text", label: "Segoe UI" },
+  { value: "Bahnschrift", label: "Bahnschrift" },
+  { value: "Trebuchet MS", label: "Trebuchet" },
+  { value: "Verdana", label: "Verdana" },
+  { value: "Georgia", label: "Georgia (с засечками)" },
+  { value: "Consolas", label: "Consolas (моноширинный)" },
+];
+
+// Оформление поверх любой темы: фон приложения, прозрачность панелей, шрифт, свой CSS
+const LOOK_DEFAULTS = { bgMode: "theme", grad2: "#3b1d6e", gradAngle: 135, image: "", dim: 35, blur: 0, glass: 0, font: "", css: "" };
 
 function paletteFor(t) {
   const { bg, surface, accent, text, sub } = t;
@@ -77,23 +97,66 @@ body,#main{background-color:${t.bg} !important;}
 `;
 }
 
+let wallCover = null;
+
+function lookCss(t, L) {
+  let css = "";
+  // Прозрачные панели: сквозь них виден фон приложения
+  if (L.glass > 0 && t.bg) {
+    const p = paletteFor(t).base;
+    const a = 1 - L.glass / 100;
+    const keys = ["--background-base", "--background-press", "--background-highlight", "--background-elevated-base", "--background-elevated-highlight", "--background-elevated-press"];
+    const sel = ".encore-dark-theme,.encore-dark-theme .encore-base-set,.encore-dark-theme .encore-app-frame-set" +
+      (settings.get("theme:pageColors", false) ? "" : ',.encore-dark-theme [style*="--background-base"]');
+    css += `${sel}{${keys.map((k) => `${k}:${color.rgba(p[k], k.includes("elevated") ? Math.min(1, a + 0.15) : a)} !important;`).join("")}}`;
+  }
+  // Фон приложения
+  const safeUrl = (u) => String(u).replace(/["\\\n\r]/g, "");
+  let wall = null;
+  if (L.bgMode === "gradient") wall = `linear-gradient(${L.gradAngle}deg, ${t.bg || "#121212"}, ${L.grad2})`;
+  else if (L.bgMode === "image" && L.image) wall = `url("${safeUrl(L.image)}") center / cover no-repeat`;
+  else if (L.bgMode === "cover" && wallCover) wall = `url("${safeUrl(wallCover)}") center / cover no-repeat`;
+  if (wall) {
+    const pad = L.blur ? -L.blur * 2 : 0;
+    css += `body::before{content:"";position:fixed;inset:${pad}px;z-index:0;pointer-events:none;background:${wall};${L.blur ? `filter:blur(${L.blur}px);` : ""}}
+body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(0,0,0,${L.dim / 100});}
+#main{position:relative;z-index:1;background:transparent !important;}`;
+  }
+  // Шрифт интерфейса
+  if (L.font) {
+    const st = `"${L.font.replace(/"/g, "")}", system-ui, sans-serif`;
+    css += `:root,.encore-dark-theme,.encore-base-set{--encore-body-font-stack:${st} !important;--encore-title-font-stack:${st} !important;--encore-variable-font-stack:${st} !important;}
+body{font-family:${st} !important;}`;
+  }
+  return css;
+}
+
 const themes = (R.themes = new Emitter());
 themes.list = THEMES;
+themes.fonts = FONTS;
 themes.currentId = () => settings.get("theme", "midnight");
 themes.custom = () => settings.get("theme:custom", { bg: "#0d0d12", accent: "#a78bfa" });
+themes.look = () => ({ ...LOOK_DEFAULTS, ...settings.get("theme:look", {}) });
+themes.setLook = (patch) => { settings.set("theme:look", { ...themes.look(), ...patch }); themes.apply(); };
+themes.setWallCover = (url) => {
+  if (url === wallCover) return;
+  wallCover = url;
+  if (themes.look().bgMode === "cover") themes.apply();
+};
 
 themes.resolve = (id) => {
   const t = THEMES.find((x) => x.id === id) || THEMES[1];
   if (t.id !== "custom") return t;
   const c = themes.custom();
-  const text = color.lum(c.bg) > 0.4 ? "#0b0b0b" : "#f5f5f7";
+  // Не заданные цвета подбираются автоматически от фона
+  const text = c.text || (color.lum(c.bg) > 0.4 ? "#0b0b0b" : "#f5f5f7");
   return {
     ...t,
     bg: c.bg,
-    surface: color.mix(c.bg, text, 0.06),
+    surface: c.surface || color.mix(c.bg, text, 0.06),
     accent: c.accent,
     text,
-    sub: color.mix(text, c.bg, 0.38),
+    sub: c.sub || color.mix(text, c.bg, 0.38),
   };
 };
 
@@ -102,14 +165,16 @@ themes.setCoverAccent = (hex) => { coverAccent = hex; themes.apply(); };
 
 themes.apply = (id = themes.currentId()) => {
   const base = themes.resolve(id);
+  const L = themes.look();
   if (!base.bg) {
     // Оригинал Spotify, но переменные Rafferty для своего UI всё равно нужны
     const acc = coverAccent || "#1ed760";
-    addStyle("theme", `:root{--raf-accent:${acc};--raf-accent-rgb:${color.hexToRgb(acc).join(",")};--raf-bg:#121212;--raf-surface:#1f1f1f;--raf-text:#ffffff;--raf-sub:#b3b3b3;--raf-on-accent:${color.onColor(acc)};}`);
+    addStyle("theme", `:root{--raf-accent:${acc};--raf-accent-rgb:${color.hexToRgb(acc).join(",")};--raf-bg:#121212;--raf-surface:#1f1f1f;--raf-text:#ffffff;--raf-sub:#b3b3b3;--raf-on-accent:${color.onColor(acc)};}` + lookCss({}, L));
   } else {
     const t = coverAccent ? { ...base, accent: coverAccent } : base;
-    addStyle("theme", themeCss(t));
+    addStyle("theme", themeCss(t) + lookCss(t, L));
   }
+  addStyle("user-css", L.css || "");
   themes.emit("change", id);
 };
 
@@ -117,3 +182,21 @@ themes.set = (id) => { settings.set("theme", id); themes.apply(id); };
 themes.setCustom = (c) => { settings.set("theme:custom", c); if (themes.currentId() === "custom") themes.apply("custom"); };
 settings.on("theme:pageColors", () => themes.apply());
 themes.paletteOf = (id) => themes.resolve(id);
+
+// Поделиться темой: всё оформление одной строкой (картинка из файла не входит — слишком большая)
+themes.exportCode = () => {
+  const look = themes.look();
+  if (look.image.startsWith("data:")) look.image = "";
+  const data = { v: 1, theme: themes.currentId(), custom: themes.custom(), look, coverAccent: settings.get("theme:coverAccent", false) };
+  return "RAFTHEME:" + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+};
+themes.importCode = (code) => {
+  const m = String(code).trim().match(/^RAFTHEME:([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new Error("Это не код темы Rafferty");
+  const d = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+  if (!d || d.v !== 1) throw new Error("Неизвестная версия кода темы");
+  if (d.custom && /^#[0-9a-f]{6}$/i.test(d.custom.bg) && /^#[0-9a-f]{6}$/i.test(d.custom.accent)) settings.set("theme:custom", d.custom);
+  if (d.look) settings.set("theme:look", { ...LOOK_DEFAULTS, ...d.look });
+  settings.set("theme:coverAccent", !!d.coverAccent);
+  themes.set(THEMES.some((t) => t.id === d.theme) ? d.theme : "custom");
+};

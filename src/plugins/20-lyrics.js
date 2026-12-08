@@ -99,6 +99,35 @@ function getLyrics(item, durationMs) {
   return p;
 }
 
+// Волна громкости из анализа трека Spotify (тот же источник, что у Spicetify getAudioData)
+const waveCache = new Map();
+function getWave(item, n = 110) {
+  const id = item && item.uri && item.uri.split(":")[2];
+  if (!id || !item.uri.startsWith("spotify:track:")) return Promise.reject(new Error("не трек"));
+  if (waveCache.has(id)) return waveCache.get(id);
+  const p = (async () => {
+    const r = await R.spotifyFetch(`https://spclient.wg.spotify.com/audio-attributes/v1/audio-analysis/${id}?format=json`);
+    if (!r.ok) throw new Error("audio-analysis HTTP " + r.status);
+    const j = await r.json();
+    const segs = j.segments || [];
+    const dur = (j.track && j.track.duration) || (segs.length && segs[segs.length - 1].start + segs[segs.length - 1].duration);
+    if (!segs.length || !dur) throw new Error("пустой анализ");
+    const db = new Array(n).fill(-60);
+    for (const s of segs) {
+      const a = Math.min(n - 1, Math.floor((s.start / dur) * n));
+      const b = Math.min(n - 1, Math.floor(((s.start + s.duration) / dur) * n));
+      for (let i = a; i <= b; i++) db[i] = Math.max(db[i], s.loudness_max);
+    }
+    const amp = db.map((d) => Math.pow(10, d / 20));
+    const max = Math.max(...amp) || 1;
+    return amp.map((v) => Math.max(0.06, Math.pow(v / max, 1.6)));
+  })();
+  waveCache.set(id, p);
+  p.catch(() => setTimeout(() => waveCache.delete(id), 60000));
+  if (waveCache.size > 40) waveCache.delete(waveCache.keys().next().value);
+  return p;
+}
+
 const fmtTime = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
@@ -151,10 +180,15 @@ plugins.define({
       els.status = h("div", { class: "raf-ly-status" });
       els.source = h("span", { class: "raf-ly-source" });
 
-      const progress = h("div", { class: "raf-ly-bar", onClick: (e) => {
+      // Волна громкости трека (как в SoundCloud): тусклый слой + яркий, открывающийся по ходу трека
+      els.waveBack = h("canvas", { class: "raf-ly-wavecv" });
+      els.waveFront = h("canvas", { class: "raf-ly-wavecv" });
+      els.waveIn = h("div", { class: "raf-ly-wavefill-in" }, els.waveFront);
+      els.waveFill = h("div", { class: "raf-ly-wavefill" }, els.waveIn);
+      const progress = (els.progress = h("div", { class: "raf-ly-bar", onClick: (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         player.seek(((e.clientX - r.left) / r.width) * player.duration());
-      } }, els.bar);
+      } }, els.bar, els.waveBack, els.waveFill));
 
       root = h("div", { class: "raf-lyrics", role: "dialog", "aria-label": "Текст песни" },
         h("div", { class: "raf-ly-bg" }, els.bgImg, h("div", { class: "raf-ly-blob raf-ly-blob-a" }), h("div", { class: "raf-ly-blob raf-ly-blob-b" }), h("div", { class: "raf-ly-shade" })),
@@ -227,6 +261,7 @@ plugins.define({
 
       const uri = item.uri;
       loadingUri = uri;
+      loadWave(item);
       data = null;
       clearTimeout(timer);
       els.lines.replaceChildren();
@@ -241,6 +276,45 @@ plugins.define({
       // Заранее грузим текст следующего трека
       const next = player.state && player.state.nextItems && player.state.nextItems[0];
       if (next && next.uri && !player.isAd({ item: next })) getLyrics(next, Number(next.duration && next.duration.milliseconds) || 0);
+    };
+
+    // ---------- Волна ----------
+    let wave = null;   // { uri, bins }
+    const loadWave = async (item) => {
+      wave = null;
+      els.progress.classList.remove("has-wave");
+      try {
+        const bins = await getWave(item);
+        if (!root || player.item()?.uri !== item.uri) return;
+        wave = { uri: item.uri, bins };
+        drawWave();
+      } catch (e) {
+        R.lyricsWaveError = String(e && e.message || e);
+      }
+    };
+    const drawWave = () => {
+      if (!wave || !root) return;
+      const w = els.progress.clientWidth, hgt = 44;
+      if (!w) return;
+      const dpr = window.devicePixelRatio || 1;
+      const paint = (cv, fill) => {
+        cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr);
+        cv.style.width = w + "px"; cv.style.height = hgt + "px";
+        const g = cv.getContext("2d");
+        g.scale(dpr, dpr);
+        g.fillStyle = fill;
+        const n = wave.bins.length, step = w / n, bw = Math.max(1.5, step * 0.62);
+        for (let i = 0; i < n; i++) {
+          const bh = Math.max(3, wave.bins[i] * hgt);
+          const x = i * step + (step - bw) / 2;
+          g.beginPath();
+          g.roundRect ? g.roundRect(x, (hgt - bh) / 2, bw, bh, bw / 2) : g.rect(x, (hgt - bh) / 2, bw, bh);
+          g.fill();
+        }
+      };
+      paint(els.waveBack, "rgba(255,255,255,0.22)");
+      paint(els.waveFront, "#ffffff");
+      els.progress.classList.add("has-wave");
     };
 
     const setStatus = (text, loading) => {
@@ -331,12 +405,17 @@ plugins.define({
       const p = player.position();
       const frac = d ? clamp(p / d, 0, 1) : 0;
       const s = player.state;
-      els.bar.style.transition = "none";
-      els.bar.style.transform = `scaleX(${frac})`;
+      // Полоска и волна двигаются CSS-переходом до конца трека: ни одного кадра из JS
+      const moving = [
+        [els.bar, (f) => `scaleX(${f})`],
+        [els.waveFill, (f) => `translateX(${(f - 1) * 100}%)`],
+        [els.waveIn, (f) => `translateX(${(1 - f) * 100}%)`],
+      ];
+      for (const [el, tf] of moving) { el.style.transition = "none"; el.style.transform = tf(frac); }
       if (s && !s.isPaused && d) {
         void els.bar.offsetWidth;
-        els.bar.style.transition = `transform ${Math.max(0, d - p) / (s.speed || 1)}ms linear`;
-        els.bar.style.transform = "scaleX(1)";
+        const tr = `transform ${Math.max(0, d - p) / (s.speed || 1)}ms linear`;
+        for (const [el, tf] of moving) { el.style.transition = tr; el.style.transform = tf(1); }
       }
       els.cur.textContent = fmtTime(p);
       els.playBtn.replaceChildren(icon(s && s.isPaused ? "play" : "pause", 26));
@@ -363,7 +442,7 @@ plugins.define({
       document.body.append(root);
       requestAnimationFrame(() => root && root.classList.add("raf-in"));
       unsubs.push(player.on("update", onUpdate), player.on("songchange", onSong));
-      const onResize = () => applyScroll(false);
+      const onResize = () => { applyScroll(false); drawWave(); };
       window.addEventListener("resize", onResize, { passive: true });
       unsubs.push(() => window.removeEventListener("resize", onResize));
       clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) els.cur.textContent = fmtTime(player.position()); }, 1000);
@@ -431,6 +510,7 @@ plugins.define({
           accent: root ? root.style.getPropertyValue("--ly-accent") : null,
           spotifyBlocked: spotifyLyricsBlocked,
           errors: lyricsErrors.slice(-5),
+          wave: root ? { shown: els.progress.classList.contains("has-wave"), bins: wave && wave.bins.length, error: R.lyricsWaveError || null, w: els.progress.clientWidth } : null,
         };
         lyrics.close();
         return res;

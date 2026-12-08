@@ -24,7 +24,7 @@ plugins.define({
     };
 
     const stop = async () => {
-      const vol = pb ? pb.getVolume() : null;
+      const vol = pb ? Number(await pb.getVolume()) : null;
       if (ctx.get("fade") && pb && vol > 0) {
         await new Promise((res) => {
           let step = 0;
@@ -36,7 +36,7 @@ plugins.define({
         });
       }
       await player.api.pause();
-      if (pb && vol !== null) setTimeout(() => pb.setVolume(vol), 400);
+      if (pb && Number.isFinite(vol)) setTimeout(() => pb.setVolume(vol), 400);
       clear();
       R.toast("Таймер сна: спокойной ночи", { ms: 4000 });
     };

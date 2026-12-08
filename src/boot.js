@@ -85,6 +85,10 @@ async function devAudioReport() {
     try { themes.setCoverAccent((await color.fromImage(url)).vibrant); } catch {}
   };
   player.on("songchange", coverAccent);
+  // Фон приложения «обложка трека»: большая версия обложки
+  const wallCover = () => themes.setWallCover(R.imageUrl(player.item(), "large"));
+  player.on("songchange", wallCover);
+  wallCover();
   settings.on("theme:coverAccent", (v) => (v ? coverAccent() : themes.setCoverAccent(null)));
   coverAccent();
 
