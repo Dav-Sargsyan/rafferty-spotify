@@ -122,7 +122,7 @@ plugins.define({
             h("div", null, h("div", { class: "raf-setting-label" }, "Топ исполнителей"),
               h("div", { class: "raf-stats-top" }, s.artists.map((a) => h("div", { class: "raf-stats-item" },
                 h("i"), h("div", null, a.name, h("small", null, fmtH(a.ms))), h("em", null, "×" + a.c))))))
-            : h("div", { class: "raf-setting-hint" }, "Пока пусто: послушайте что-нибудь, итоги появятся здесь."),
+            : h("div", { class: "raf-setting-hint" }, "Пока пусто. Трек засчитывается, когда вы переключаете его, если он сыграл 30 секунд или половину длины."),
           h("div", { class: "raf-row", style: { marginTop: "14px" } },
             ui.button("Очистить статистику", () => { if (confirm("Удалить всю статистику прослушиваний?")) { ctx.set("plays", []); ctx.set("meta", {}); paint(); } }, { kind: "danger", iconName: "trash" })));
       };
