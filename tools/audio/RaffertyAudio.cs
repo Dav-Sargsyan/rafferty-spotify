@@ -1,0 +1,803 @@
+﻿// Rafferty Audio: усилитель громкости для Spotify Desktop (Windows 10 2004+).
+//
+// Spotify играет музыку нативным движком, мимо страницы, поэтому усилить её изнутри клиента
+// нельзя. Модуль берёт звук только процесса Spotify (WASAPI process loopback), усиливает его,
+// пропускает через ограничитель (без хрипа) и отдаёт на устройство вывода. Оригинальный звук
+// Spotify на это время глушится в микшере Windows и возвращается, когда усиление 100%,
+// Spotify закрыт или модуль завершён.
+//
+// Управление: http://127.0.0.1:47801 только со страницы Spotify (проверяется Origin).
+//   GET /status        состояние
+//   GET /boost?v=200   усиление в процентах (100–400)
+// При 100% модуль не трогает звук и почти не работает: ждёт команды.
+//
+// Сборка: csc /target:winexe /optimize /out:rafferty-audio.exe RaffertyAudio.cs (см. build.mjs)
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace RaffertyAudio
+{
+    // ---------- COM: Core Audio ----------
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumeratorCom { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+    }
+
+    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, uint streamFlags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint padding);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closest);
+        [PreserveSig] int GetMixFormat(out IntPtr format);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr handle);
+        [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+
+    [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
+        [PreserveSig] int ReleaseBuffer(uint frames);
+        [PreserveSig] int GetNextPacketSize(out uint frames);
+    }
+
+    [ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioRenderClient
+    {
+        [PreserveSig] int GetBuffer(uint frames, out IntPtr data);
+        [PreserveSig] int ReleaseBuffer(uint frames, uint flags);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int flags, out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int flags, out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
+    }
+
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName(out IntPtr name);
+        [PreserveSig] int SetDisplayName(IntPtr name, IntPtr context);
+        [PreserveSig] int GetIconPath(out IntPtr path);
+        [PreserveSig] int SetIconPath(IntPtr path, IntPtr context);
+        [PreserveSig] int GetGroupingParam(out Guid grouping);
+        [PreserveSig] int SetGroupingParam(IntPtr grouping, IntPtr context);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+        [PreserveSig] int GetProcessId(out uint pid);
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume
+    {
+        [PreserveSig] int SetMasterVolume(float level, IntPtr context);
+        [PreserveSig] int GetMasterVolume(out float level);
+        [PreserveSig] int SetMute(int mute, IntPtr context);
+        [PreserveSig] int GetMute(out int mute);
+    }
+
+    [ComImport, Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IActivateAudioInterfaceCompletionHandler
+    {
+        void ActivateCompleted(IActivateAudioInterfaceAsyncOperation operation);
+    }
+
+    [ComImport, Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IActivateAudioInterfaceAsyncOperation
+    {
+        void GetActivateResult(out int hr, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+    }
+
+    [ComImport, Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAgileObject { }
+
+    [ClassInterface(ClassInterfaceType.None), ComVisible(true)]
+    public class ActivationHandler : IActivateAudioInterfaceCompletionHandler, IAgileObject
+    {
+        public readonly ManualResetEvent Done = new ManualResetEvent(false);
+        public int Hr;
+        public object Result;
+        public void ActivateCompleted(IActivateAudioInterfaceAsyncOperation operation)
+        {
+            int hr; object o;
+            operation.GetActivateResult(out hr, out o);
+            Hr = hr; Result = o;
+            Done.Set();
+        }
+    }
+
+    static class Native
+    {
+        [DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = false)]
+        public static extern void ActivateAudioInterfaceAsync(
+            [MarshalAs(UnmanagedType.LPWStr)] string deviceInterfacePath,
+            [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+            IntPtr activationParams,
+            IActivateAudioInterfaceCompletionHandler completionHandler,
+            out IActivateAudioInterfaceAsyncOperation operation);
+
+        [DllImport("avrt.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr AvSetMmThreadCharacteristics(string taskName, ref uint taskIndex);
+    }
+
+    static class Audio
+    {
+        public static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+        public static readonly Guid IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+        public static readonly Guid IID_IAudioRenderClient = new Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2");
+        public static readonly Guid IID_IAudioSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+
+        public const uint STREAMFLAGS_LOOPBACK = 0x00020000;
+        public const uint STREAMFLAGS_EVENTCALLBACK = 0x00040000;
+        public const uint STREAMFLAGS_AUTOCONVERTPCM = 0x80000000;
+        public const uint STREAMFLAGS_SRC_DEFAULT_QUALITY = 0x08000000;
+        public const uint BUFFERFLAGS_SILENT = 0x2;
+
+        public static void Check(int hr, string what)
+        {
+            if (hr < 0) throw new Exception(what + ": 0x" + hr.ToString("X8"), Marshal.GetExceptionForHR(hr));
+        }
+
+        public static IMMDevice DefaultRender()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            IMMDevice dev;
+            Check(en.GetDefaultAudioEndpoint(0 /*eRender*/, 0 /*eConsole*/, out dev), "устройство вывода");
+            return dev;
+        }
+
+        public static List<IMMDevice> ActiveRenderDevices()
+        {
+            var list = new List<IMMDevice>();
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            IMMDeviceCollection col;
+            if (en.EnumAudioEndpoints(0 /*eRender*/, 1 /*DEVICE_STATE_ACTIVE*/, out col) < 0) return list;
+            uint n; col.GetCount(out n);
+            for (uint i = 0; i < n; i++) { IMMDevice d; if (col.Item(i, out d) >= 0) list.Add(d); }
+            return list;
+        }
+
+        // WAVEFORMATEX: 32-bit float, стерео
+        public static IntPtr FloatFormat(int rate)
+        {
+            IntPtr p = Marshal.AllocHGlobal(18);
+            Marshal.WriteInt16(p, 0, 3);              // WAVE_FORMAT_IEEE_FLOAT
+            Marshal.WriteInt16(p, 2, 2);              // каналы
+            Marshal.WriteInt32(p, 4, rate);
+            Marshal.WriteInt32(p, 8, rate * 8);       // байт в секунду
+            Marshal.WriteInt16(p, 12, 8);             // байт на кадр
+            Marshal.WriteInt16(p, 14, 32);
+            Marshal.WriteInt16(p, 16, 0);
+            return p;
+        }
+
+        public static int MixRate(IMMDevice dev)
+        {
+            object o; Guid iid = IID_IAudioClient;
+            Check(dev.Activate(ref iid, 23, IntPtr.Zero, out o), "IAudioClient");
+            var c = (IAudioClient)o;
+            IntPtr f; Check(c.GetMixFormat(out f), "формат устройства");
+            int rate = Marshal.ReadInt32(f, 4);
+            Marshal.FreeCoTaskMem(f);
+            Marshal.ReleaseComObject(c);
+            return rate;
+        }
+
+        // Звук только процесса Spotify (и его дочерних процессов)
+        public static IAudioClient ProcessLoopback(uint pid)
+        {
+            IntPtr prm = Marshal.AllocHGlobal(12);
+            Marshal.WriteInt32(prm, 0, 1);            // AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK
+            Marshal.WriteInt32(prm, 4, (int)pid);
+            Marshal.WriteInt32(prm, 8, 0);            // PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
+            IntPtr pv = Marshal.AllocHGlobal(24);
+            for (int i = 0; i < 24; i += 4) Marshal.WriteInt32(pv, i, 0);
+            Marshal.WriteInt16(pv, 0, 65);            // VT_BLOB
+            Marshal.WriteInt32(pv, 8, 12);
+            Marshal.WriteIntPtr(pv, 16, prm);
+            try
+            {
+                var h = new ActivationHandler();
+                IActivateAudioInterfaceAsyncOperation op;
+                Native.ActivateAudioInterfaceAsync("VAD\\Process_Loopback", IID_IAudioClient, pv, h, out op);
+                if (!h.Done.WaitOne(5000)) throw new Exception("захват звука Spotify не ответил");
+                Check(h.Hr, "захват звука Spotify");
+                return (IAudioClient)h.Result;
+            }
+            finally { Marshal.FreeHGlobal(pv); Marshal.FreeHGlobal(prm); }
+        }
+    }
+
+    // ---------- Spotify: процесс и его сессии в микшере ----------
+
+    static class Spotify
+    {
+        static readonly string StateFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify", "audio-muted.flag");
+        static readonly object Sync = new object();
+
+        public static Process Root()
+        {
+            Process best = null; DateTime bestT = DateTime.MaxValue;
+            foreach (var p in Process.GetProcessesByName("Spotify"))
+            {
+                try { if (p.StartTime < bestT) { bestT = p.StartTime; best = p; } } catch { }
+            }
+            return best;
+        }
+
+        static void ForEachSession(Action<ISimpleAudioVolume> f)
+        {
+            var pids = new HashSet<uint>();
+            foreach (var p in Process.GetProcessesByName("Spotify")) pids.Add((uint)p.Id);
+            if (pids.Count == 0) return;
+            foreach (var dev in Audio.ActiveRenderDevices())
+            {
+                object o; Guid iid = Audio.IID_IAudioSessionManager2;
+                if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) < 0) continue;
+                var mgr = (IAudioSessionManager2)o;
+                IAudioSessionEnumerator en;
+                if (mgr.GetSessionEnumerator(out en) < 0) continue;
+                int n; en.GetCount(out n);
+                for (int i = 0; i < n; i++)
+                {
+                    object s;
+                    if (en.GetSession(i, out s) < 0) continue;
+                    uint pid;
+                    if (((IAudioSessionControl2)s).GetProcessId(out pid) < 0 || !pids.Contains(pid)) continue;
+                    f((ISimpleAudioVolume)s);
+                }
+            }
+        }
+
+        // Захват идёт ПОСЛЕ громкости микшера (проверено: при выключенном звуке приходит тишина).
+        // Поэтому Spotify не глушится, а убавляется до DuckLevel (−60 дБ, на слух не слышно),
+        // а модуль умножает захваченный звук обратно. Float-тракт, потерь нет.
+        public const float DuckLevel = 0.001f;
+
+        // Возвращает исходную громкость Spotify в микшере (0..1)
+        public static float Duck()
+        {
+            lock (Sync)
+            {
+                float orig = 0;
+                ForEachSession(v => { float x; if (v.GetMasterVolume(out x) >= 0 && x > orig) orig = x; });
+                if (orig < 0.02f) orig = 1f;   // остаток прошлого сбоя или сессии ещё нет
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(StateFile));
+                    File.WriteAllText(StateFile, orig.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+                catch { }
+                ForEachSession(v => v.SetMasterVolume(DuckLevel, IntPtr.Zero));
+                return orig;
+            }
+        }
+
+        // Возвращает громкость Spotify, если её убавили мы (в том числе до сбоя модуля)
+        public static void Restore()
+        {
+            lock (Sync)
+            {
+                if (!File.Exists(StateFile)) return;
+                try
+                {
+                    float orig;
+                    if (!float.TryParse(File.ReadAllText(StateFile).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out orig) || orig < 0.02f) orig = 1f;
+                    ForEachSession(v => v.SetMasterVolume(orig, IntPtr.Zero));
+                    File.Delete(StateFile);
+                }
+                catch (Exception e) { Program.Log("не удалось вернуть громкость Spotify: " + e.Message); }
+            }
+        }
+
+        public static float[] GetVolumes()
+        {
+            var l = new List<float>();
+            ForEachSession(v => { float x; int m; v.GetMasterVolume(out x); v.GetMute(out m); l.Add(m != 0 ? -x : x); });
+            return l.ToArray();
+        }
+
+        public static void SetMuteRaw(bool mute) { ForEachSession(v => v.SetMute(mute ? 1 : 0, IntPtr.Zero)); }
+        public static void SetVolumeRaw(float level) { ForEachSession(v => v.SetMasterVolume(level, IntPtr.Zero)); }
+    }
+
+    // ---------- Обработка: усиление + ограничитель с упреждением ----------
+
+    class Dsp
+    {
+        const float Ceiling = 0.966f;   // −0,3 дБ
+        readonly int L;
+        readonly float[] dl, dr, need;
+        int pos;
+        float gain = 1f, env = 1f;
+        readonly float attack, release, glide;
+
+        public float InPeak, OutPeak;   // для журнала
+
+        public Dsp(int rate, float initialGain)
+        {
+            gain = initialGain;
+            L = Math.Max(8, rate * 2 / 1000);          // 2 мс упреждения
+            dl = new float[L]; dr = new float[L]; need = new float[L];
+            for (int i = 0; i < L; i++) need[i] = 1f;
+            attack = 1f - (float)Math.Exp(-1.0 / (0.0004 * rate));
+            release = 1f - (float)Math.Exp(-1.0 / (0.15 * rate));
+            glide = 1f - (float)Math.Exp(-1.0 / (0.03 * rate));
+        }
+
+        // comp: возврат громкости, убавленной в микшере; target: усиление пользователя
+        public void Process(float[] b, int frames, float comp, float target)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                gain += (target - gain) * glide;
+                float l = b[2 * i] * comp, r = b[2 * i + 1] * comp;
+                float a = Math.Max(Math.Abs(l), Math.Abs(r));
+                if (a > InPeak) InPeak = a;
+                float peak = a * gain;
+                // Самый старый кадр уходит на выход: сначала учитываем всё окно, потом записываем новый
+                float ol = dl[pos], or = dr[pos];
+                need[pos] = peak > Ceiling ? Ceiling / peak : 1f;
+                dl[pos] = l; dr[pos] = r;
+                pos = pos + 1 == L ? 0 : pos + 1;
+
+                float m = 1f;
+                for (int k = 0; k < L; k++) if (need[k] < m) m = need[k];
+                env += (m - env) * (m < env ? attack : release);
+
+                float k2 = gain * env;
+                ol *= k2; or *= k2;
+                if (ol > 1f) ol = 1f; else if (ol < -1f) ol = -1f;
+                if (or > 1f) or = 1f; else if (or < -1f) or = -1f;
+                float op = Math.Max(Math.Abs(ol), Math.Abs(or));
+                if (op > OutPeak) OutPeak = op;
+                b[2 * i] = ol; b[2 * i + 1] = or;
+            }
+        }
+    }
+
+    // ---------- Автообновление ----------
+    // 1) Spotify обновился → xpui.spa заменён чистым → rafferty.ps1 repair (без опроса: FileSystemWatcher).
+    // 2) Через 90 с после запуска и раз в 6 часов → rafferty.ps1 update (новая версия из GitHub).
+    // Сама логика — в rafferty.ps1, модуль только вовремя её запускает.
+
+    static class Updater
+    {
+        static FileSystemWatcher watcher;
+        static Timer debounce, periodic;
+        static Process running;
+        static readonly object Sync = new object();
+
+        public static void Start()
+        {
+            string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Apps");
+            debounce = new Timer(_ => Run("repair"), null, Timeout.Infinite, Timeout.Infinite);
+            if (Directory.Exists(apps))
+            {
+                watcher = new FileSystemWatcher(apps, "xpui.spa");
+                watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
+                FileSystemEventHandler h = (s, e) => debounce.Change(15000, Timeout.Infinite);   // ждём, пока апдейтер Spotify допишет файл
+                watcher.Changed += h; watcher.Created += h;
+                watcher.Renamed += (s, e) => debounce.Change(15000, Timeout.Infinite);
+                watcher.EnableRaisingEvents = true;
+            }
+            periodic = new Timer(_ => Run("update"), null, 90000, 6 * 3600 * 1000);
+        }
+
+        static void Run(string action)
+        {
+            lock (Sync)
+            {
+                if (running != null && !running.HasExited) return;
+                string script = Path.Combine(Program.Home, "rafferty.ps1");
+                if (!File.Exists(script)) return;
+                try
+                {
+                    var psi = new ProcessStartInfo("powershell.exe",
+                        "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" " + action)
+                    { UseShellExecute = false, CreateNoWindow = true };
+                    running = Process.Start(psi);
+                    Program.Log("автообновление: " + action);
+                }
+                catch (Exception e) { Program.Log("автообновление: " + e.Message); }
+            }
+        }
+    }
+
+    // ---------- Модуль ----------
+
+    static class Program
+    {
+        const int Port = 47801;
+        const string AllowedOrigin = "https://xpui.app.spotify.com";
+        public const string Version = "2";
+
+        static volatile int targetPct = 100;
+        static volatile bool active;
+        static volatile string lastError = "";
+        static readonly AutoResetEvent Wake = new AutoResetEvent(false);
+        static readonly string LogFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify", "audio.log");
+
+        public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify");
+        static readonly string BoostFile = Path.Combine(Home, "audio-boost.txt");
+
+        public static string ReadText(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path).Trim() : ""; } catch { return ""; }
+        }
+
+        public static void Log(string s)
+        {
+            try { File.AppendAllText(LogFile, DateTime.Now.ToString("HH:mm:ss ") + s + Environment.NewLine); } catch { }
+        }
+
+        [MTAThread]
+        static int Main(string[] args)
+        {
+            if (args.Length >= 2 && args[0] == "--probe") return Probe(args[1]);
+            if (args.Length >= 1 && args[0] == "--restore") { Spotify.Restore(); return 0; }   // для установщика после остановки модуля
+
+            bool created;
+            var mutex = new Mutex(true, "Local\\RaffertyAudio", out created);
+            if (!created) return 0;
+            try { Directory.CreateDirectory(Path.GetDirectoryName(LogFile)); File.WriteAllText(LogFile, ""); } catch { }
+            Log("запуск, версия " + Version);
+
+            AppDomain.CurrentDomain.ProcessExit += delegate { Spotify.Restore(); };
+            AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log("сбой: " + e.ExceptionObject); Spotify.Restore(); };
+            Spotify.Restore();   // если прошлый запуск завершился аварийно
+
+            // Усиление переживает перезапуск модуля (например, при его обновлении)
+            int saved;
+            if (Spotify.Root() != null && int.TryParse(ReadText(BoostFile), out saved) && saved > 100 && saved <= 400) targetPct = saved;
+
+            var t = new Thread(AudioLoop) { IsBackground = true, Name = "audio" };
+            t.Start();
+            Updater.Start();
+            Serve();
+            GC.KeepAlive(mutex);
+            return 0;
+        }
+
+        // ----- звук -----
+
+        static void AudioLoop()
+        {
+            uint idx = 0;
+            try { Native.AvSetMmThreadCharacteristics("Pro Audio", ref idx); } catch { }
+            while (true)
+            {
+                if (targetPct <= 100) { Wake.WaitOne(); continue; }
+                try { lastError = ""; RunBoost(); }
+                catch (Exception e) { lastError = e.Message; Log("ошибка: " + e); }
+                finally { active = false; Spotify.Restore(); }
+                if (targetPct > 100) Wake.WaitOne(2000);
+            }
+        }
+
+        static void RunBoost()
+        {
+            Process root = Spotify.Root();
+            if (root == null) throw new Exception("Spotify не запущен");
+
+            var dev = Audio.DefaultRender();
+            int rate = Audio.MixRate(dev);
+            IntPtr fmt = Audio.FloatFormat(rate);
+            IAudioClient render = null, cap = null;
+            var ev = new AutoResetEvent(false);
+            try
+            {
+                object o; Guid iid = Audio.IID_IAudioClient;
+                Audio.Check(dev.Activate(ref iid, 23, IntPtr.Zero, out o), "вывод");
+                render = (IAudioClient)o;
+                Audio.Check(render.Initialize(0, Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), "вывод: формат");
+                uint renderSize; render.GetBufferSize(out renderSize);
+                Guid g = Audio.IID_IAudioRenderClient;
+                Audio.Check(render.GetService(ref g, out o), "вывод: буфер");
+                var rc = (IAudioRenderClient)o;
+
+                cap = Audio.ProcessLoopback((uint)root.Id);
+                Audio.Check(cap.Initialize(0, Audio.STREAMFLAGS_LOOPBACK | Audio.STREAMFLAGS_EVENTCALLBACK | Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), "захват: формат");
+                Audio.Check(cap.SetEventHandle(ev.SafeWaitHandle.DangerousGetHandle()), "захват: событие");
+                g = Audio.IID_IAudioCaptureClient;
+                Audio.Check(cap.GetService(ref g, out o), "захват: буфер");
+                var cc = (IAudioCaptureClient)o;
+
+                var dsp = new Dsp(rate, targetPct / 100f);
+                uint cushion = (uint)(rate * 15 / 1000);    // запас 15 мс от щелчков
+                uint maxPad = (uint)(rate * 80 / 1000);     // больше 80 мс задержки не копим
+                float[] buf = new float[rate];
+
+                // Сначала убавляем Spotify, потом слушаем: иначе первые пакеты пришли бы
+                // неубавленными и после компенсации ударили бы по ушам
+                float comp = Spotify.Duck() / Spotify.DuckLevel;
+                Thread.Sleep(60);
+                WriteSilence(rc, cushion);
+                Audio.Check(render.Start(), "вывод: старт");
+                Audio.Check(cap.Start(), "захват: старт");
+                active = true;
+                Log("усиление включено, " + rate + " Гц, Spotify pid " + root.Id + ", компенсация x" + comp.ToString("0"));
+                long logAt = Environment.TickCount + 3000;
+                int startTick = Environment.TickCount;
+                var rampLog = Environment.GetEnvironmentVariable("RAFFERTY_AUDIO_DEBUG") == "1" ? new StringBuilder() : null;
+
+                while (targetPct > 100)
+                {
+                    ev.WaitOne(200);
+                    if (root.HasExited) { Log("Spotify закрыт"); break; }
+                    if (logAt != 0 && Environment.TickCount > logAt)
+                    {
+                        Log("пики за 3 с: вход " + dsp.InPeak.ToString("0.000") + ", выход " + dsp.OutPeak.ToString("0.000") + " при " + targetPct + "%");
+                        logAt = 0;
+                    }
+                    uint next;
+                    while (cc.GetNextPacketSize(out next) >= 0 && next > 0)
+                    {
+                        IntPtr data; uint frames, flags; ulong dp, qp;
+                        Audio.Check(cc.GetBuffer(out data, out frames, out flags, out dp, out qp), "захват: чтение");
+                        int n = (int)frames;
+                        if (buf.Length < n * 2) buf = new float[n * 2];
+                        if ((flags & Audio.BUFFERFLAGS_SILENT) != 0) Array.Clear(buf, 0, n * 2);
+                        else Marshal.Copy(data, buf, 0, n * 2);
+                        cc.ReleaseBuffer(frames);
+
+                        if (rampLog != null)
+                        {
+                            float pk = 0; for (int i = 0; i < n * 2; i++) { float a = Math.Abs(buf[i]); if (a > pk) pk = a; }
+                            rampLog.Append((Environment.TickCount - startTick) + ":" + pk.ToString("0.00000") + " ");
+                            if (Environment.TickCount - startTick > 700) { Log("сырой вход: " + rampLog); rampLog = null; }
+                        }
+
+                        dsp.Process(buf, n, comp, targetPct / 100f);
+
+                        uint pad; Audio.Check(render.GetCurrentPadding(out pad), "вывод: очередь");
+                        if (pad > maxPad) continue;                       // догоняем, если накопилась задержка
+                        if (pad == 0) { WriteSilence(rc, cushion); pad = cushion; }   // после паузы: снова запас
+                        uint space = renderSize - pad;
+                        uint w = Math.Min(frames, space);
+                        if (w == 0) continue;
+                        IntPtr rb;
+                        Audio.Check(rc.GetBuffer(w, out rb), "вывод: запись");
+                        Marshal.Copy(buf, 0, rb, (int)w * 2);
+                        rc.ReleaseBuffer(w, 0);
+                    }
+                }
+            }
+            finally
+            {
+                active = false;
+                // Сначала замолкает наш вывод, потом возвращается громкость Spotify:
+                // наоборот компенсация на миг усилила бы уже полный звук
+                if (render != null) { render.Stop(); render.Reset(); }
+                if (cap != null) cap.Stop();
+                Spotify.Restore();
+                if (cap != null) Marshal.ReleaseComObject(cap);
+                if (render != null) Marshal.ReleaseComObject(render);
+                Marshal.FreeHGlobal(fmt);
+                ev.Dispose();
+                Log("усиление выключено");
+            }
+        }
+
+        static void WriteSilence(IAudioRenderClient rc, uint frames)
+        {
+            IntPtr rb;
+            if (rc.GetBuffer(frames, out rb) >= 0) rc.ReleaseBuffer(frames, Audio.BUFFERFLAGS_SILENT);
+        }
+
+        // ----- управление со страницы Spotify -----
+
+        static void Serve()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, Port);
+            try { listener.Start(); }
+            catch (Exception e) { Log("порт " + Port + " занят: " + e.Message); return; }
+            while (true)
+            {
+                TcpClient c;
+                try { c = listener.AcceptTcpClient(); } catch { continue; }
+                ThreadPool.QueueUserWorkItem(Handle, c);
+            }
+        }
+
+        static void Handle(object state)
+        {
+            using (var c = (TcpClient)state)
+            {
+                try
+                {
+                    c.ReceiveTimeout = 2000; c.SendTimeout = 2000;
+                    var s = c.GetStream();
+                    var req = new StringBuilder();
+                    var b = new byte[2048];
+                    while (req.Length < 8192 && req.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal) < 0)
+                    {
+                        int n = s.Read(b, 0, b.Length);
+                        if (n <= 0) break;
+                        req.Append(Encoding.ASCII.GetString(b, 0, n));
+                    }
+                    string text = req.ToString();
+                    string[] lines = text.Split(new[] { "\r\n" }, StringSplitOptions.None);
+                    string[] first = lines[0].Split(' ');
+                    if (first.Length < 2) return;
+                    string method = first[0], target = first[1], origin = null;
+                    foreach (var line in lines)
+                        if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase)) origin = line.Substring(7).Trim();
+
+                    if (origin != AllowedOrigin) { Reply(s, "403 Forbidden", "{\"ok\":false}", null); return; }
+                    if (method == "OPTIONS") { Reply(s, "204 No Content", null, origin); return; }
+
+                    string path = target, query = "";
+                    int q = target.IndexOf('?');
+                    if (q >= 0) { path = target.Substring(0, q); query = target.Substring(q + 1); }
+
+                    if (path == "/boost")
+                    {
+                        int v;
+                        foreach (var kv in query.Split('&'))
+                            if (kv.StartsWith("v=") && int.TryParse(kv.Substring(2), out v))
+                            {
+                                v = Math.Max(100, Math.Min(400, v));
+                                if (v != targetPct)
+                                {
+                                    targetPct = v; Wake.Set();
+                                    try { File.WriteAllText(BoostFile, v.ToString()); } catch { }
+                                }
+                            }
+                        if (targetPct > 100 && !active) Thread.Sleep(250);   // дать включиться, чтобы ответ был честным
+                    }
+                    else if (path != "/status") { Reply(s, "404 Not Found", "{\"ok\":false}", origin); return; }
+
+                    string installed = ReadText(Path.Combine(Home, "dist", "version.txt")).Replace("\"", "");
+                    string json = "{\"ok\":true,\"version\":\"" + Version + "\",\"installed\":\"" + installed + "\",\"pct\":" + targetPct + ",\"active\":" + (active ? "true" : "false") +
+                                  ",\"error\":\"" + lastError.Replace("\\", "\\\\").Replace("\"", "'") + "\"}";
+                    Reply(s, "200 OK", json, origin);
+                }
+                catch (Exception e) { Log("запрос: " + e.Message); }
+            }
+        }
+
+        static void Reply(Stream s, string status, string body, string origin)
+        {
+            var sb = new StringBuilder();
+            sb.Append("HTTP/1.1 ").Append(status).Append("\r\n");
+            if (origin != null)
+            {
+                sb.Append("Access-Control-Allow-Origin: ").Append(origin).Append("\r\n");
+                sb.Append("Access-Control-Allow-Methods: GET\r\n");
+                sb.Append("Access-Control-Allow-Private-Network: true\r\n");
+                sb.Append("Vary: Origin\r\n");
+            }
+            byte[] data = Encoding.UTF8.GetBytes(body ?? "");
+            sb.Append("Content-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n");
+            sb.Append("Content-Length: ").Append(data.Length).Append("\r\n\r\n");
+            byte[] head = Encoding.ASCII.GetBytes(sb.ToString());
+            s.Write(head, 0, head.Length);
+            s.Write(data, 0, data.Length);
+        }
+
+        // ----- проверка для разработки: доходит ли звук при заглушённом Spotify -----
+
+        static int Probe(string outFile)
+        {
+            var sb = new StringBuilder();
+            float[] vols0 = null;
+            try
+            {
+                Process root = Spotify.Root();
+                if (root == null) throw new Exception("Spotify не запущен");
+                int rate = Audio.MixRate(Audio.DefaultRender());
+                IntPtr fmt = Audio.FloatFormat(rate);
+                var cap = Audio.ProcessLoopback((uint)root.Id);
+                var ev = new AutoResetEvent(false);
+                Audio.Check(cap.Initialize(0, Audio.STREAMFLAGS_LOOPBACK | Audio.STREAMFLAGS_EVENTCALLBACK | Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), "init");
+                Audio.Check(cap.SetEventHandle(ev.SafeWaitHandle.DangerousGetHandle()), "event");
+                object o; Guid g = Audio.IID_IAudioCaptureClient;
+                Audio.Check(cap.GetService(ref g, out o), "service");
+                var cc = (IAudioCaptureClient)o;
+                Audio.Check(cap.Start(), "start");
+                vols0 = Spotify.GetVolumes();
+                sb.Append("rate=" + rate + " pid=" + root.Id + " sessions=" + string.Join(",", Array.ConvertAll(vols0, x => x.ToString("0.###"))) + "\n");
+
+                Func<string, string> measure = (label) =>
+                {
+                    double sum = 0; long cnt = 0; float pk = 0; int packets = 0;
+                    var sw = Stopwatch.StartNew();
+                    float[] buf = new float[rate * 2];
+                    while (sw.ElapsedMilliseconds < 1500)
+                    {
+                        ev.WaitOne(100);
+                        uint next;
+                        while (cc.GetNextPacketSize(out next) >= 0 && next > 0)
+                        {
+                            IntPtr data; uint frames, flags; ulong dp, qp;
+                            cc.GetBuffer(out data, out frames, out flags, out dp, out qp);
+                            int n = (int)frames * 2;
+                            if (buf.Length < n) buf = new float[n];
+                            if ((flags & Audio.BUFFERFLAGS_SILENT) == 0)
+                            {
+                                Marshal.Copy(data, buf, 0, n);
+                                for (int i = 0; i < n; i++) { sum += buf[i] * buf[i]; float a = Math.Abs(buf[i]); if (a > pk) pk = a; }
+                            }
+                            cnt += n; packets++;
+                            cc.ReleaseBuffer(frames);
+                        }
+                    }
+                    double rms = cnt > 0 ? Math.Sqrt(sum / cnt) : 0;
+                    return label + ": rms=" + rms.ToString("0.00000") + " peak=" + pk.ToString("0.0000") + " packets=" + packets + "\n";
+                };
+
+                string first = measure("normal"); sb.Append(first); if (first.Contains("peak=0,0000") || first.Contains("peak=0.0000")) throw new Exception("silent");
+                Spotify.SetVolumeRaw(0.001f);
+                Thread.Sleep(150);
+                sb.Append(measure("volume0.001"));
+                Spotify.SetMuteRaw(false);
+                Spotify.SetVolumeRaw(0.01f);
+                Thread.Sleep(150);
+                sb.Append(measure("volume0.01"));
+                cap.Stop();
+            }
+            catch (Exception e) { sb.Append("error: " + e + "\n"); }
+            finally
+            {
+                try
+                {
+                    Spotify.SetMuteRaw(false);
+                    float restore = 1f;
+                    if (vols0 != null && vols0.Length > 0) restore = Math.Abs(vols0[0]);
+                    Spotify.SetVolumeRaw(restore);
+                }
+                catch { }
+            }
+            File.WriteAllText(outFile, sb.ToString());
+            return 0;
+        }
+    }
+}

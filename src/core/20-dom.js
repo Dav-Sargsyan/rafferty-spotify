@@ -1,0 +1,135 @@
+// DOM: создание элементов, стили, один общий наблюдатель за страницей.
+
+function h(tag, props, ...kids) {
+  const el = tag === "svg" || tag === "path" ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  if (props) {
+    for (const k in props) {
+      const v = props[k];
+      if (v == null || v === false) continue;
+      if (k === "class") el.setAttribute("class", v);
+      else if (k === "style" && typeof v === "object") {
+        for (const s in v) s.startsWith("--") ? el.style.setProperty(s, v[s]) : (el.style[s] = v[s]);
+      } else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === "html") el.innerHTML = v;
+      else if (k === "text") el.textContent = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c.nodeType ? c : String(c));
+  }
+  return el;
+}
+R.h = h;
+
+// Иконки (24x24, stroke). Рисуются как SVG-строка, без внешних файлов.
+const ICONS = {
+  logo: '<path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3z"/>',
+  puzzle: '<path d="M10 3h4v3a2 2 0 1 0 4 0V3h0a2 2 0 0 1 2 2v4h-3a2 2 0 1 0 0 4h3v4a2 2 0 0 1-2 2h-4v-3a2 2 0 1 0-4 0v3H5a2 2 0 0 1-2-2v-4h3a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2z"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 21 9.8C21 6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  volume: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  moon: '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
+  brush: '<path d="M14 4l6 6-8.5 8.5a3 3 0 0 1-4.2 0l-1.8-1.8a3 3 0 0 1 0-4.2z"/><path d="M4 20c2 0 3-1 3-3"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  prev: '<path d="M6 5v14M19 5l-10 7 10 7z"/>',
+  next: '<path d="M18 5v14M5 5l10 7-10 7z"/>',
+  play: '<path d="M7 4l13 8-13 8z"/>',
+  pause: '<path d="M7 4h4v16H7zM14 4h4v16h-4z"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  minus: '<path d="M5 12h14"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  text: '<path d="M4 6h16M4 12h10M4 18h13"/>',
+};
+const icon = (name, size = 18) => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("width", size);
+  s.setAttribute("height", size);
+  s.setAttribute("fill", "none");
+  s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", "1.8");
+  s.setAttribute("stroke-linecap", "round");
+  s.setAttribute("stroke-linejoin", "round");
+  s.setAttribute("class", "raf-icon");
+  s.innerHTML = ICONS[name] || ICONS.logo;
+  return s;
+};
+R.icon = icon;
+
+// Стили: <style id="raf-style-ID">. Повторный вызов с тем же id заменяет текст.
+const addStyle = (R.addStyle = (id, css) => {
+  let s = document.getElementById("raf-style-" + id);
+  if (!s) {
+    s = document.createElement("style");
+    s.id = "raf-style-" + id;
+    (document.head || document.documentElement).appendChild(s);
+  }
+  if (s.textContent !== css) s.textContent = css;
+  return () => s.remove();
+});
+
+// Один MutationObserver на всё приложение. Колбэки вызываются пачкой не чаще
+// раза в 150 мс и только когда DOM реально менялся: без таймеров-опросов.
+const watchers = new Set();
+let watchScheduled = false;
+let observer = null;
+
+function runWatchers() {
+  watchScheduled = false;
+  for (const w of watchers) {
+    const el = document.querySelector(w.sel);
+    if (!el) { w.last = null; continue; }
+    if (el === w.last && w.once) continue;
+    w.last = el;
+    try { w.cb(el); } catch (e) { warn(`watch(${w.sel}):`, e); }
+  }
+}
+function scheduleWatchers() {
+  if (watchScheduled) return;
+  watchScheduled = true;
+  setTimeout(runWatchers, 150);
+}
+function ensureObserver() {
+  if (observer || !document.body) return;
+  observer = new MutationObserver(scheduleWatchers);
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+// cb(el) вызывается, когда элемент появился или DOM изменился, пока он есть.
+// Колбэк должен быть идемпотентным (сам проверять, вставлено ли уже своё).
+const watch = (R.watch = (sel, cb, opts = {}) => {
+  const w = { sel, cb, last: null, once: !!opts.once };
+  watchers.add(w);
+  if (document.body) { ensureObserver(); scheduleWatchers(); }
+  return () => watchers.delete(w);
+});
+document.addEventListener("DOMContentLoaded", () => { ensureObserver(); scheduleWatchers(); }, { once: true });
+
+// ---------- Горячие клавиши ----------
+const hotkeys = new Map();
+R.hotkey = (combo, fn, label) => {
+  hotkeys.set(combo.toLowerCase(), { fn, label, combo });
+  return () => hotkeys.delete(combo.toLowerCase());
+};
+R.hotkeyList = () => [...hotkeys.values()].filter((h) => h.label).map((h) => ({ combo: h.combo, label: h.label }));
+window.addEventListener("keydown", (e) => {
+  if (!hotkeys.size) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName)) && e.key !== "Escape") return;
+  const parts = [];
+  if (e.ctrlKey) parts.push("ctrl");
+  if (e.altKey) parts.push("alt");
+  if (e.shiftKey) parts.push("shift");
+  parts.push(e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase());
+  const k = hotkeys.get(parts.join("+"));
+  if (k) { e.preventDefault(); e.stopPropagation(); try { k.fn(e); } catch (x) { warn(x); } }
+}, true);

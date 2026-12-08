@@ -1,0 +1,32 @@
+# Релиз по тегу v*: собирает dist/rafferty.js и аудиомодуль bin/rafferty-audio.exe,
+# публикует rafferty.zip + SHA-256. Windows-раннер нужен для csc.exe (.NET Framework 4).
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node build.mjs
+      - name: Pack
+        shell: pwsh
+        run: |
+          if (-not (Test-Path bin/rafferty-audio.exe)) { throw 'аудиомодуль не собран' }
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item dist pkg/dist -Recurse
+          Copy-Item bin pkg/bin -Recurse
+          Copy-Item tools/rafferty.ps1 pkg/rafferty.ps1
+          Compress-Archive -Path pkg/* -DestinationPath rafferty.zip
+          (Get-FileHash rafferty.zip -Algorithm SHA256).Hash.ToLower() | Set-Content -NoNewline rafferty.zip.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            rafferty.zip
+            rafferty.zip.sha256
