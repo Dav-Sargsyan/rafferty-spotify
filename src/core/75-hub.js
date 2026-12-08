@@ -371,9 +371,11 @@ function pageSettings() {
   return h("div", { class: "raf-page" },
     h("section", { class: "raf-section" }, h("h2", null, "Общие"),
       row("Каталог плагинов", "Адрес JSON-каталога сообщества: появится в Маркете", catalog)),
+    updatesSection(row),
     h("section", { class: "raf-section" }, h("h2", null, "Горячие клавиши"),
-      h("div", { class: "raf-keys" }, R.hotkeyList().map((k) =>
-        h("div", { class: "raf-keyrow" }, h("span", null, k.label), h("kbd", null, k.combo.replace(/arrow/g, "").split("+").map((x) => x[0].toUpperCase() + x.slice(1)).join(" + ")))))),
+      h("p", { class: "raf-muted" }, "Нажмите на сочетание и задайте новое. Backspace — отключить, Esc — отмена."),
+      hotkeysBox(),
+      h("div", { class: "raf-row", style: { marginTop: "10px" } }, ui.button("Вернуть стандартные", () => { R.resetHotkeys(); hub.render(); }))),
     h("section", { class: "raf-section" }, h("h2", null, "Резервная копия"),
       h("div", { class: "raf-row" },
         ui.button("Скопировать настройки", async () => {
@@ -392,6 +394,91 @@ function pageSettings() {
         settings.reset();
         location.reload();
       }, { kind: "danger", iconName: "trash" })));
+}
+
+// ---------- Горячие клавиши: переназначение ----------
+function hotkeysBox() {
+  const box = h("div", { class: "raf-keys" });
+  let listening = null;   // { btn, id, off }
+  const stop = () => {
+    if (!listening) return;
+    window.removeEventListener("keydown", listening.off, true);
+    R.hotkeyPaused = false;
+    listening = null;
+  };
+  const paint = () => {
+    stop();
+    box.replaceChildren(...R.hotkeyList().map((k) => {
+      const btn = h("button", { class: "raf-kbd" + (k.combo ? "" : " is-off"), title: "Нажмите, чтобы задать сочетание" }, R.formatCombo(k.combo));
+      btn.addEventListener("click", () => {
+        stop();
+        btn.textContent = "Нажмите сочетание…";
+        btn.classList.add("is-listening");
+        R.hotkeyPaused = true;
+        const off = (e) => {
+          e.preventDefault(); e.stopPropagation();
+          if (e.key === "Escape") return paint();
+          if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.shiftKey) { R.setHotkey(k.id, ""); return paint(); }
+          const combo = R.comboFromEvent(e);
+          if (!combo) return;   // ждём основную клавишу после модификаторов
+          if (!/^(ctrl|alt)\+/.test(combo) && !/^f\d+$/.test(combo.split("+").pop())) {
+            btn.textContent = "Нужен Ctrl или Alt (или F1–F12)";
+            return;
+          }
+          R.setHotkey(k.id, combo);
+          paint();
+        };
+        listening = { off };
+        window.addEventListener("keydown", off, true);
+      });
+      return h("div", { class: "raf-keyrow" }, h("span", null, k.label),
+        h("div", { class: "raf-row", style: { gap: "6px", flexWrap: "nowrap" } },
+          k.custom ? h("button", { class: "raf-iconbtn raf-keyreset", title: "Вернуть: " + R.formatCombo(k.id), "aria-label": "Вернуть стандартное", onClick: () => { R.setHotkey(k.id, null); paint(); } }, icon("close", 14)) : null,
+          btn));
+    }));
+  };
+  paint();
+  return box;
+}
+
+// ---------- Обновления (через аудиомодуль) ----------
+function updatesSection(row) {
+  const URL_ = "http://127.0.0.1:47801";
+  const info = h("div", { class: "raf-setting-hint" }, "Проверяю…");
+  const toggleBox = h("div");
+  const checkBtn = ui.button("Проверить сейчас", async () => {
+    try {
+      await fetch(URL_ + "/update", { cache: "no-store" });
+      R.toast("Проверяю обновления…");
+      for (let i = 0; i < 40; i++) { await sleep(1500); const j = await load(); if (j && !j.updating) break; }
+    } catch { R.toast("Модуль Rafferty не запущен", { kind: "err" }); }
+  }, { iconName: "pulse" });
+  const load = async () => {
+    try {
+      const j = await (await fetch(URL_ + "/status", { cache: "no-store" })).json();
+      const newer = j.installed && j.installed !== R.version && j.installed.localeCompare(R.version, undefined, { numeric: true }) > 0;
+      info.textContent = (j.updating ? "Идёт проверка… " : "") +
+        (newer ? `Скачана версия ${j.installed}: перезапустите Spotify, чтобы она заработала. ` : `Сейчас работает ${R.version}. `) +
+        (j.updateLog ? "Последнее: " + j.updateLog.replace(/^\S+ \S+ update: /, "") : "");
+      if (typeof j.autoUpdate === "boolean") {
+        toggleBox.replaceChildren(ui.toggle(j.autoUpdate, async (on) => {
+          try { await fetch(URL_ + "/autoupdate?on=" + (on ? 1 : 0), { cache: "no-store" }); R.toast(on ? "Автообновление включено" : "Автообновление выключено"); }
+          catch { R.toast("Модуль Rafferty не запущен", { kind: "err" }); }
+        }, "Автообновление"));
+      } else toggleBox.replaceChildren(h("span", { class: "raf-muted" }, "обновите модуль"));
+      return j;
+    } catch {
+      info.textContent = "Модуль Rafferty не запущен: автообновление не работает. Запустите «rafferty-spotify audio» или переустановите через RaffertySetup.exe.";
+      toggleBox.replaceChildren();
+      return null;
+    }
+  };
+  load();
+  return h("section", { class: "raf-section" }, h("h2", null, "Обновления"),
+    row("Автообновление", "Модуль проверяет GitHub при входе в Windows и раз в 6 часов. Spotify не закрывается: новая версия заработает после перезапуска.", toggleBox),
+    info,
+    h("div", { class: "raf-row", style: { marginTop: "10px" } }, checkBtn,
+      ui.button("Все версии", () => window.open("https://github.com/Dav-Sargsyan/rafferty-spotify/releases"), { iconName: "link" })));
 }
 
 // ---------- Состояние ----------

@@ -283,3 +283,19 @@
   .raf-hub-nav { flex-direction: row; }
   .raf-hub-foot { display: none; }
 }
+.raf-kbd { font: 700 12px var(--raf-font); color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--raf-line); border-bottom-width: 2px; border-radius: 7px; padding: 5px 10px; cursor: pointer; min-width: 90px; }
+.raf-kbd:hover { border-color: var(--raf-accent, #a78bfa); }
+.raf-kbd.is-off { color: rgba(255, 255, 255, 0.4); }
+.raf-kbd.is-listening { border-color: var(--raf-accent, #a78bfa); color: var(--raf-accent, #a78bfa); }
+.raf-keyreset { width: 26px; height: 26px; }
+/* Корзина в левой части плеера: как родная кнопка «Добавить» */
+.raf-trash-btn { flex: 0 0 auto; margin-left: 4px; width: 32px; height: 32px; }
+/* ===== Плеер на узком окне: кнопки Rafferty уступают место родным =====
+   Замерено на 800–1922 px: без этих правил на 900 px и уже правая часть плеера наезжала на центральную */
+.raf-np-btn, .raf-boost-chip, .raf-trash-btn { flex-shrink: 0; }
+@media (max-width: 1150px) { .raf-volpct { display: none !important; } }
+@media (max-width: 980px) {
+  .raf-trash-btn { display: none !important; }
+  .raf-boost-chip { min-width: 0 !important; padding: 0 5px !important; margin-right: 2px !important; font-size: 10px !important; }
+}
+@media (max-width: 860px) { .raf-boost-chip:not(.is-on):not(.is-off-line) { display: none !important; } }

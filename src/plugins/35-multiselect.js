@@ -1,5 +1,6 @@
 // Быстрое выделение песен.
-// Выделили одну песню — слева у строк появляются точки: клик по точке добавляет/убирает песню.
+// Выделили одну песню — слева у строк появляются точки: клик по точке или по самой строке
+// добавляет/убирает песню (выделение не сбрасывается). Снять всё — клик мимо списка или Esc.
 // Зажали ЛКМ на песне и ведёте вверх/вниз — выделяется весь диапазон.
 // Выделение настоящее, спотифаевское (как Ctrl+клик): потом работают его меню, «Добавить в плейлист»,
 // перетаскивание в плейлист. Мы только нажимаем Ctrl+клик за пользователя.
@@ -10,7 +11,7 @@ plugins.define({
   category: "tools",
   icon: "check",
   tags: ["выделение", "плейлист", "мышь"],
-  description: "Выделили песню — появляются точки: тыкайте по ним, чтобы быстро выбрать остальные. Зажмите ЛКМ на песне и ведите вверх или вниз — выделится весь диапазон. Перетаскивание песен вбок в плейлист работает как раньше.",
+  description: "Выделили песню — появляются точки: тыкайте по ним или по строкам, чтобы быстро выбрать остальные, выделение не сбросится. Зажмите ЛКМ на песне и ведите вверх или вниз — выделится весь диапазон. Перетаскивание песен вбок в плейлист работает как раньше.",
   settings: [
     { key: "drag", type: "toggle", label: "Выделение протягиванием", default: true, hint: "Зажать ЛКМ на песне и вести вверх/вниз" },
   ],
@@ -67,18 +68,49 @@ plugins.define({
     for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "dblclick"]) {
       ctx.listen(window, type, (e) => { if (onGutter(e)) { e.stopImmediatePropagation(); e.preventDefault(); if (type === "pointerdown") beginDrag(e, true); } }, true);
     }
+    // Пока есть выделение, обычный клик по любому месту строки тоже добавляет/убирает песню,
+    // а не сбрасывает выделение. Ссылки и кнопки (исполнитель, лайк, «…») работают как обычно,
+    // Ctrl/Shift+клик — по-спотифаевски. Выделение Spotify ставит на click, поэтому mousedown
+    // не трогаем: перетаскивание выделенных песен в плейлист продолжает работать.
+    const onRow = (e) => {
+      if (e.__raf || e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return null;
+      if (performance.now() - dragEndedAt < 120) return null;   // отпускание после протягивания
+      const row = rowOf(e.target);
+      const grid = gridOf(row);
+      if (!row || !grid || !grid.classList.contains("raf-ms-on")) return null;
+      if (e.target.closest('a, button, input, [role="button"], [role="link"]')) return null;
+      return row;
+    };
     ctx.listen(window, "click", (e) => {
       if (onGutter(e)) {
         e.stopImmediatePropagation(); e.preventDefault();
-        if (!drag || !drag.moved) { const row = rowOf(e.target); ctrlClick(row); refreshSoon(gridOf(row)); }
+        if (performance.now() - dragEndedAt >= 120) { const row = rowOf(e.target); ctrlClick(row); refreshSoon(gridOf(row)); }
+        return;
+      }
+      const row = onRow(e);
+      if (row) {
+        e.stopImmediatePropagation(); e.preventDefault();
+        ctrlClick(row);
+        refreshSoon(gridOf(row));
         return;
       }
       if (!e.__raf && gridOf(e.target)) refreshSoon(gridOf(e.target));
+    }, true);
+    // Esc снимает всё выделение: обычный клик оставляет одну песню, Ctrl+клик снимает и её
+    ctx.listen(window, "keydown", (e) => {
+      if (e.key !== "Escape" || document.querySelector(".raf-lyrics, #raf-hub, .raf-popover")) return;
+      const grid = document.querySelector('[role="grid"].raf-ms-on');
+      const row = grid && grid.querySelector(`${ROW}[aria-selected="true"]`);
+      if (!row) return;
+      ctrlClick(row, true);
+      ctrlClick(row);
+      refreshSoon(grid);
     }, true);
     ctx.listen(window, "keyup", () => document.querySelectorAll('[role="grid"].raf-ms-on, [role="grid"]').forEach((g) => refresh(g)), true);
 
     // ----- протягивание -----
     let drag = null;   // { grid, anchor, toggled:Set<idx>, x, y, moved, active }
+    let dragEndedAt = -1e9;
     const beginDrag = (e, fromGutter) => {
       if (!ctx.get("drag")) return;
       const row = rowOf(e.target);
@@ -154,6 +186,7 @@ plugins.define({
       document.documentElement.classList.remove("raf-ms-dragging");
       // Клик после протягивания не должен сбросить выделение
       if (drag.active && drag.moved) {
+        dragEndedAt = performance.now();
         const eat = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
         window.addEventListener("click", eat, { capture: true, once: true });
         setTimeout(() => window.removeEventListener("click", eat, true), 50);
