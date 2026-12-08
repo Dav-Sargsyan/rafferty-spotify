@@ -1,0 +1,14 @@
+{
+  "name": "rafferty",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Лёгкий мод-лоадер для Spotify Desktop: плагины, темы, тексты на весь экран, Sound Booster, автообновление",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "node build.mjs --dev",
+    "deploy": "node build.mjs && powershell -NoProfile -ExecutionPolicy Bypass -File tools/rafferty.ps1 install",
+    "deploy:dev": "node build.mjs --dev && powershell -NoProfile -ExecutionPolicy Bypass -File tools/rafferty.ps1 install",
+    "dev-server": "node tools/dev-server.mjs"
+  }
+}

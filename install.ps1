@@ -1,0 +1,57 @@
+# Rafferty one-line installer (ASCII only: safe for `iwr | iex` in Windows PowerShell 5.1)
+#   iwr -useb https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
+# Downloads the latest GitHub release, verifies SHA-256, installs to %LOCALAPPDATA%\rafferty-spotify,
+# adds the `rafferty-spotify` command to the user PATH, patches Spotify and starts the audio module.
+# The audio module starts with Windows (HKCU Run) and keeps Rafferty updated:
+# re-patches after Spotify updates and installs new Rafferty releases.
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$Repo = if ($env:RAFFERTY_REPO) { $env:RAFFERTY_REPO } else { 'Dav-Sargsyan/rafferty-spotify' }
+$Dir = Join-Path $env:LOCALAPPDATA 'rafferty-spotify'
+
+Write-Host ''
+Write-Host '  rafferty' -ForegroundColor Magenta
+Write-Host "  Fetching latest release from $Repo ..."
+
+$headers = @{ 'User-Agent' = 'rafferty-installer' }
+$rel = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers -UseBasicParsing
+$zip = $rel.assets | Where-Object { $_.name -eq 'rafferty.zip' }
+$sum = $rel.assets | Where-Object { $_.name -eq 'rafferty.zip.sha256' }
+if (-not $zip -or -not $sum) { throw "Release $($rel.tag_name) has no rafferty.zip / rafferty.zip.sha256" }
+
+$tmp = Join-Path $env:TEMP ('rafferty-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $tmp | Out-Null
+try {
+  $zipPath = Join-Path $tmp 'rafferty.zip'
+  Write-Host "  Downloading $($rel.tag_name) ..."
+  Invoke-WebRequest $zip.browser_download_url -OutFile $zipPath -UseBasicParsing -Headers $headers
+  $expected = ((Invoke-WebRequest $sum.browser_download_url -UseBasicParsing -Headers $headers).Content.ToString().Trim() -split '\s+')[0].ToLower()
+  $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+  if ($expected -ne $actual) { throw 'SHA-256 mismatch, aborting' }
+
+  New-Item -ItemType Directory -Force $Dir | Out-Null
+  Remove-Item (Join-Path $Dir 'dist') -Recurse -Force -ErrorAction SilentlyContinue
+  # The audio module keeps its exe locked; rafferty.ps1 install restarts it and restores Spotify volume
+  Get-Process rafferty-audio -ErrorAction SilentlyContinue | Stop-Process -Force -Confirm:$false
+  Start-Sleep -Milliseconds 300
+  Expand-Archive $zipPath $Dir -Force
+  Set-Content (Join-Path $Dir 'repo.txt') $Repo -Encoding ascii
+} finally {
+  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# `rafferty-spotify` command
+$shim = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0rafferty.ps1`" %*`r`n"
+[IO.File]::WriteAllText((Join-Path $Dir 'rafferty-spotify.cmd'), $shim)
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (($path -split ';') -notcontains $Dir) {
+  [Environment]::SetEnvironmentVariable('Path', ($path.TrimEnd(';') + ";$Dir"), 'User')
+  $env:Path += ";$Dir"
+}
+
+$ps = Join-Path $Dir 'rafferty.ps1'
+& powershell -NoProfile -ExecutionPolicy Bypass -File $ps install
+& powershell -NoProfile -ExecutionPolicy Bypass -File $ps autostart
+Write-Host "  Done: Rafferty $($rel.tag_name). Auto-update is on." -ForegroundColor Green
+Write-Host '  Commands: rafferty-spotify status | update | uninstall' -ForegroundColor Green

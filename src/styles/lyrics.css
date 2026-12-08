@@ -1,0 +1,194 @@
+/* ===== Тексты на весь экран ===== */
+.raf-lyrics {
+  --ly-accent: #a78bfa;
+  --ly-accent-rgb: 167, 139, 250;
+  --ly-avg: #1a1726;
+  --ly-size: 42px;
+  /* Обычный шрифт Spotify, как в его собственных текстах песен */
+  --ly-font: var(--raf-font);
+  position: fixed;
+  inset: 0;
+  z-index: 8000;
+  overflow: hidden;
+  color: #fff;
+  font-family: var(--raf-font);
+  background: #07070b;
+  opacity: 0;
+  transform: scale(1.015);
+  transition: opacity 0.32s var(--raf-ease), transform 0.32s var(--raf-ease);
+}
+.raf-lyrics.raf-in { opacity: 1; transform: none; }
+
+/* Фон */
+.raf-ly-bg { position: absolute; inset: 0; overflow: hidden; background: color-mix(in srgb, var(--ly-avg) 60%, #000); transition: background-color 1s; }
+.raf-ly-bgimg {
+  position: absolute; left: -15%; top: -15%; width: 130%; height: 130%;
+  object-fit: cover;
+  filter: blur(90px) saturate(1.7) brightness(0.62);
+  transform: translateZ(0);
+  opacity: 0;
+  transition: opacity 0.9s;
+}
+.raf-lyrics[data-bg="cover"] .raf-ly-bgimg { opacity: 1; }
+.raf-ly-blob { position: absolute; width: 80vmax; height: 80vmax; border-radius: 50%; display: none; will-change: transform; }
+.raf-lyrics[data-bg="gradient"] .raf-ly-blob { display: block; }
+.raf-ly-blob-a { left: -25vmax; top: -35vmax; background: radial-gradient(circle, rgba(var(--ly-accent-rgb), 0.55), transparent 62%); animation: raf-ly-float-a 24s ease-in-out infinite alternate; }
+.raf-ly-blob-b { right: -30vmax; bottom: -40vmax; background: radial-gradient(circle, color-mix(in srgb, var(--ly-avg) 85%, #fff 15%), transparent 60%); opacity: 0.8; animation: raf-ly-float-b 30s ease-in-out infinite alternate; }
+@keyframes raf-ly-float-a { to { transform: translate3d(22vmax, 18vmax, 0) scale(1.15); } }
+@keyframes raf-ly-float-b { to { transform: translate3d(-18vmax, -14vmax, 0) scale(0.9); } }
+.raf-lyrics[data-bg="solid"] .raf-ly-bg { background: color-mix(in srgb, var(--ly-avg) 45%, #050507); }
+.raf-ly-shade {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.12) 45%, rgba(0, 0, 0, 0.3)),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 25%, transparent 75%, rgba(0, 0, 0, 0.4));
+}
+
+/* Верхняя панель (окно можно таскать за неё; справа место под кнопки окна Windows) */
+.raf-ly-top {
+  position: absolute; z-index: 3; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; gap: 12px;
+  /* Слева — та же позиция, что у логотипа в верхней панели (справа от стрелок),
+     чтобы не налезать на кнопку меню «⋯» Spotify, которая видна поверх окна */
+  height: 64px; padding: 0 150px 0 var(--ly-top-left, 142px);
+  -webkit-app-region: drag;
+}
+.raf-ly-top button { -webkit-app-region: no-drag; }
+.raf-ly-mark { font-size: 32px; line-height: 1; padding-top: 4px; }
+.raf-ly-source { font: 700 10px var(--raf-font); letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 255, 255, 0.55); padding: 4px 9px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; }
+.raf-ly-source:empty { display: none; }
+.raf-lyrics .raf-iconbtn { background: rgba(255, 255, 255, 0.08); }
+
+/* Раскладка */
+.raf-ly-body {
+  position: absolute; inset: 64px 0 0 0; z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(260px, 30%) 1fr;
+  column-gap: 5vw;
+  padding: 0 6vw;
+}
+.raf-lyrics.no-info .raf-ly-body { grid-template-columns: 1fr; padding: 0 10vw; }
+.raf-lyrics.no-info .raf-ly-info { display: none; }
+.raf-ly-scroller, .raf-ly-status { grid-row: 1; grid-column: 2; }
+.raf-lyrics.no-info .raf-ly-scroller, .raf-lyrics.no-info .raf-ly-status { grid-column: 1; }
+
+/* Слева: обложка и управление */
+.raf-ly-info { grid-row: 1; grid-column: 1; align-self: center; display: flex; flex-direction: column; gap: 20px; max-width: 400px; padding-bottom: 64px; }
+.raf-ly-cover {
+  width: 100%; aspect-ratio: 1; object-fit: cover;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: transform 0.5s var(--raf-ease);
+}
+.raf-lyrics.is-paused .raf-ly-cover { transform: scale(0.95); }
+.raf-ly-title { font: 700 26px/1.2 var(--ly-font); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.raf-ly-artist { margin-top: 6px; font: 500 16px var(--raf-font); color: rgba(255, 255, 255, 0.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raf-ly-bar { position: relative; height: 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.18); overflow: hidden; cursor: pointer; }
+.raf-ly-bar::before { content: ""; position: absolute; inset: -8px 0; }
+.raf-ly-barfill { height: 100%; border-radius: 5px; background: #fff; transform-origin: left center; transform: scaleX(0); will-change: transform; }
+.raf-ly-bar:hover .raf-ly-barfill { background: var(--ly-accent); }
+.raf-ly-times { display: flex; justify-content: space-between; margin-top: 8px; font: 600 12px var(--raf-font); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.55); }
+.raf-ly-controls { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.raf-ly-ctl { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: rgba(255, 255, 255, 0.8); cursor: pointer; transition: transform 0.15s, color 0.15s; }
+.raf-ly-ctl:hover { color: #fff; transform: scale(1.08); }
+.raf-ly-ctl:active { transform: scale(0.95); }
+.raf-ly-play { width: 62px; height: 62px; background: #fff; color: #000; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.raf-ly-play:hover { color: #000; }
+.raf-ly-play .raf-icon { fill: currentColor; }
+
+/* Справа: строки */
+.raf-ly-scroller {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 80%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 80%, transparent 100%);
+}
+.raf-lyrics.is-plain .raf-ly-scroller { overflow-y: auto; }
+.raf-ly-scroller::-webkit-scrollbar { width: 0; }
+.raf-ly-lines { will-change: transform; transition: transform 0.8s cubic-bezier(0.22, 0.9, 0.25, 1); padding-right: 2vw; }
+.raf-lyrics.is-plain .raf-ly-lines { transform: none !important; transition: none; }
+.raf-ly-pad { height: 42vh; }
+.raf-lyrics.is-plain .raf-ly-pad { height: 14vh; }
+
+.raf-ly-line {
+  padding: calc(var(--ly-size) * 0.26) 0;
+  font: 700 var(--ly-size) / 1.25 var(--ly-font);
+  letter-spacing: normal;
+  word-spacing: 0.04em;
+  text-wrap: balance;
+  color: rgba(255, 255, 255, 0.34);
+  cursor: pointer;
+  transform-origin: left center;
+  transform: scale(0.965);
+  transition: color 0.5s, opacity 0.5s, filter 0.6s, transform 0.7s cubic-bezier(0.22, 0.9, 0.25, 1);
+}
+.raf-lyrics[data-align="center"] .raf-ly-line { text-align: center; transform-origin: center center; }
+.raf-ly-line:hover { color: rgba(255, 255, 255, 0.62); }
+.raf-ly-line.is-past { color: rgba(255, 255, 255, 0.42); }
+.raf-ly-line.is-gap .raf-ly-text { font-size: 0.55em; letter-spacing: 0.4em; }
+.raf-ly-line.is-active {
+  color: #fff;
+  transform: none;
+  filter: drop-shadow(0 0 calc(var(--ly-size) * 0.4) rgba(var(--ly-accent-rgb), 0.45));
+}
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="2"],
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="3"] { filter: blur(0.8px); }
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="4"],
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="5"] { filter: blur(1.6px); opacity: 0.85; }
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="6"],
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="7"],
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="8"],
+.raf-lyrics.is-synced:not(.no-blur) .raf-ly-line[data-d="9"] { filter: blur(2.4px); opacity: 0.7; }
+
+/* Заливка активной строки по ходу пения */
+.raf-ly-line.is-active.is-filling .raf-ly-text {
+  background-image: linear-gradient(90deg, #fff 0%, #fff 46%, rgba(255, 255, 255, 0.45) 54%, rgba(255, 255, 255, 0.45) 100%);
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: raf-ly-fill var(--fill-dur, 3s) linear var(--fill-delay, 0s) forwards;
+}
+.raf-lyrics.is-paused .raf-ly-line.is-filling .raf-ly-text { animation-play-state: paused; }
+@keyframes raf-ly-fill { to { background-position: 0 0; } }
+
+.raf-lyrics.is-plain .raf-ly-line { color: rgba(255, 255, 255, 0.85); cursor: text; transform: none; font-size: calc(var(--ly-size) * 0.78); }
+
+/* Статус: поиск / нет текста */
+.raf-ly-status { display: none; align-self: center; justify-self: start; pointer-events: none; }
+.raf-lyrics[data-align="center"] .raf-ly-status { justify-self: center; }
+.raf-lyrics.has-status .raf-ly-status { display: block; }
+.raf-lyrics.has-status .raf-ly-scroller { visibility: hidden; }
+.raf-ly-statusbox { display: flex; align-items: center; gap: 16px; font: 800 30px var(--ly-font); color: rgba(255, 255, 255, 0.8); }
+.raf-ly-note { font-size: 52px; color: var(--ly-accent); filter: drop-shadow(0 0 18px rgba(var(--ly-accent-rgb), 0.6)); }
+.raf-ly-spinner { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.2); border-top-color: var(--ly-accent); animation: raf-spin 0.8s linear infinite; }
+@keyframes raf-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 900px) {
+  .raf-ly-body { grid-template-columns: 1fr; padding: 0 7vw; }
+  .raf-ly-info { display: none; }
+  .raf-ly-scroller, .raf-ly-status { grid-column: 1; }
+}
+
+/* Турбо-режим: без тяжёлых эффектов */
+.raf-turbo-noblur .raf-ly-bgimg { display: none; }
+.raf-turbo-noblur .raf-lyrics[data-bg="cover"] .raf-ly-bg { background: radial-gradient(120% 90% at 20% 10%, color-mix(in srgb, var(--ly-accent) 35%, transparent), transparent 60%), color-mix(in srgb, var(--ly-avg) 55%, #000); }
+.raf-turbo-noanim .raf-ly-blob { animation: none; }
+.raf-turbo-noblur .raf-ly-line.is-active { filter: none; }
+
+/* Кнопка в панели плеера */
+.raf-np-btn {
+  position: relative;
+  display: inline-grid; place-items: center;
+  width: 32px; height: 32px;
+  border: 0; border-radius: 50%;
+  background: transparent;
+  color: var(--text-subdued, #b3b3b3);
+  cursor: pointer;
+  transition: color 0.15s, transform 0.15s;
+}
+.raf-np-btn:hover { color: var(--text-base, #fff); transform: scale(1.06); }
+.raf-np-spark { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--raf-accent, #a78bfa); box-shadow: 0 0 6px var(--raf-accent, #a78bfa); }
