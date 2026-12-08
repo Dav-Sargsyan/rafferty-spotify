@@ -284,7 +284,10 @@ function Update {
   try {
     $zipPath = Join-Path $tmp 'rafferty.zip'
     Invoke-WebRequest $zipA.browser_download_url -OutFile $zipPath -Headers $headers -UseBasicParsing
-    $expected = ((Invoke-WebRequest $sumA.browser_download_url -Headers $headers -UseBasicParsing).Content.ToString().Trim() -split '\s+')[0].ToLower()
+    # GitHub отдаёт .sha256 как application/octet-stream: .Content был бы byte[], читаем из файла
+    $sumPath = Join-Path $tmp 'rafferty.zip.sha256'
+    Invoke-WebRequest $sumA.browser_download_url -OutFile $sumPath -Headers $headers -UseBasicParsing
+    $expected = ([IO.File]::ReadAllText($sumPath).Trim() -split '\s+')[0].ToLower()
     if ($expected -ne (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()) { Write-Log 'update: SHA-256 не совпал, отмена'; return }
     $pkg = Join-Path $tmp 'pkg'
     Expand-Archive $zipPath $pkg -Force

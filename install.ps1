@@ -26,7 +26,10 @@ try {
   $zipPath = Join-Path $tmp 'rafferty.zip'
   Write-Host "  Downloading $($rel.tag_name) ..."
   Invoke-WebRequest $zip.browser_download_url -OutFile $zipPath -UseBasicParsing -Headers $headers
-  $expected = ((Invoke-WebRequest $sum.browser_download_url -UseBasicParsing -Headers $headers).Content.ToString().Trim() -split '\s+')[0].ToLower()
+  # GitHub serves .sha256 as application/octet-stream: save to a file instead of reading .Content (byte[])
+  $sumPath = Join-Path $tmp 'rafferty.zip.sha256'
+  Invoke-WebRequest $sum.browser_download_url -OutFile $sumPath -UseBasicParsing -Headers $headers
+  $expected = ([IO.File]::ReadAllText($sumPath).Trim() -split '\s+')[0].ToLower()
   $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
   if ($expected -ne $actual) { throw 'SHA-256 mismatch, aborting' }
 
