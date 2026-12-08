@@ -49,6 +49,7 @@ hub.render = () => {
   const nav = [
     ["market", "Маркет", "puzzle"],
     ["themes", "Темы", "palette"],
+    ["stats", "Статистика", "chart"],
     ["settings", "Настройки", "gear"],
     ["status", "Состояние", "pulse"],
   ];
@@ -57,13 +58,26 @@ hub.render = () => {
     h("nav", { class: "raf-hub-nav" }, nav.map(([id, label, ic]) =>
       h("button", { class: "raf-hub-navbtn" + (hub.tab === id ? " is-active" : ""), onClick: () => { hub.tab = id; hub.render(); } }, icon(ic, 18), label))),
     h("div", { class: "raf-hub-foot" }, `Spotify ${(R.platform && R.platform.version) || "?"}`));
-  const page = { market: pageMarket, themes: pageThemes, settings: pageSettings, status: pageStatus }[hub.tab]();
+  const page = { market: pageMarket, themes: pageThemes, stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
   const title = nav.find((n) => n[0] === hub.tab)[1];
   const main = h("main", { class: "raf-hub-main" },
     h("header", { class: "raf-hub-head" }, h("h1", null, title), h("button", { class: "raf-iconbtn", "aria-label": "Закрыть", onClick: hub.close }, icon("close", 20))),
     h("div", { class: "raf-hub-scroll" }, page));
   hub.win.replaceChildren(side, main);
 };
+
+// ---------- Статистика: панель плагина stats на своей вкладке ----------
+function pageStats() {
+  const p = plugins.get("stats");
+  if (p && p.status === "running" && p.def.panel) {
+    try { return h("div", { class: "raf-page" }, p.def.panel(p.ctx)); }
+    catch (e) { return h("div", { class: "raf-page" }, h("div", { class: "raf-setting-hint" }, "Статистика не загрузилась: " + e.message)); }
+  }
+  return h("div", { class: "raf-page" }, h("section", { class: "raf-section" },
+    h("div", { class: "raf-setting-hint" }, "Плагин «Статистика» выключен. Он считает прослушивания только у вас на компьютере."),
+    h("div", { class: "raf-row", style: { marginTop: "12px" } },
+      ui.button("Включить статистику", async () => { await plugins.setEnabled("stats", true); hub.render(); }, { kind: "primary", iconName: "chart" }))));
+}
 
 const statusText = (p) =>
   p.status === "running" ? `Работает · ${p.cpuMs ?? 0} мс` : p.status === "error" ? `Ошибка: ${p.error}` : "Выключен";
