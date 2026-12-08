@@ -45,7 +45,7 @@ if (process.platform === "win32") {
   if (existsSync(csc)) {
     mkdirSync(join(root, "bin"), { recursive: true });
     try {
-      execFileSync(csc, ["/nologo", "/target:winexe", "/optimize", "/out:" + join(root, "bin", "rafferty-audio.exe"), join(root, "tools", "audio", "RaffertyAudio.cs")], { stdio: "inherit" });
+      execFileSync(csc, ["/nologo", "/target:winexe", "/optimize", "/win32icon:" + join(root, "tools", "setup", "rafferty.ico"), "/out:" + join(root, "bin", "rafferty-audio.exe"), join(root, "tools", "audio", "RaffertyAudio.cs")], { stdio: "inherit" });
       console.log("bin/rafferty-audio.exe  собран");
     } catch (e) {
       // Модуль запущен и держит файл: остаётся прежняя сборка
