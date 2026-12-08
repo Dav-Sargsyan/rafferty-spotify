@@ -148,7 +148,29 @@ plugins.define({
     { key: "blurFar", type: "toggle", label: "Размывать дальние строки", default: true, hint: "Красивее, но немного больше нагрузка на видеокарту" },
     { key: "offset", type: "slider", label: "Сдвиг синхронизации", min: -2000, max: 2000, step: 50, default: 0, format: (v) => (v > 0 ? "+" : "") + v + " мс", hint: "Если текст спешит или отстаёт от голоса" },
     { key: "replaceNative", type: "toggle", label: "Открывать вместо текста Spotify", default: false, hint: "Кнопка «Текст» Spotify будет открывать Rafferty" },
+    // ----- Оформление -----
+    { key: "font", type: "select", label: "Шрифт текста", default: "", options: [{ value: "", label: "Как в Spotify" }, { value: "Segoe UI Variable Display", label: "Segoe UI" }, { value: "Bahnschrift", label: "Bahnschrift" }, { value: "Trebuchet MS", label: "Trebuchet" }, { value: "Georgia", label: "Georgia (с засечками)" }, { value: "Gabriola", label: "Gabriola (рукописный)" }, { value: "Consolas", label: "Consolas (моноширинный)" }] },
+    { key: "weight", type: "select", label: "Жирность", default: "700", options: [{ value: "400", label: "Обычный" }, { value: "600", label: "Полужирный" }, { value: "700", label: "Жирный" }, { value: "800", label: "Очень жирный" }] },
+    { key: "upper", type: "toggle", label: "ЗАГЛАВНЫМИ БУКВАМИ", default: false },
+    { key: "lineHeight", type: "slider", label: "Межстрочный интервал", min: 100, max: 180, step: 5, default: 125, format: (v) => (v / 100).toFixed(2) },
+    { key: "gap", type: "slider", label: "Расстояние между строками", min: 0, max: 80, step: 2, default: 26, format: (v) => v + "%" },
+    { key: "activeColor", type: "select", label: "Цвет текущей строки", default: "white", options: [{ value: "white", label: "Белый" }, { value: "cover", label: "Цвет обложки" }, { value: "accent", label: "Акцент темы" }] },
+    { key: "dim", type: "slider", label: "Яркость остальных строк", min: 10, max: 80, step: 2, default: 34, format: (v) => v + "%" },
+    { key: "glow", type: "toggle", label: "Свечение текущей строки", default: true },
+    { key: "fill", type: "toggle", label: "Заливка строки по ходу пения", default: true },
+    { key: "side", type: "select", label: "Обложка и управление", default: "left", options: [{ value: "left", label: "Слева" }, { value: "right", label: "Справа" }] },
+    { key: "coverSize", type: "slider", label: "Размер обложки", min: 40, max: 100, step: 5, default: 100, format: (v) => v + "%" },
+    { key: "progress", type: "select", label: "Полоса прогресса", default: "bar", options: [{ value: "bar", label: "Обычная полоса" }, { value: "wave", label: "Волна громкости (как в SoundCloud)" }, { value: "none", label: "Скрыть" }] },
+    { key: "volume", type: "toggle", label: "Ползунок громкости", default: true },
+    { key: "bgBlur", type: "slider", label: "Размытие фона-обложки", min: 0, max: 160, step: 10, default: 90, format: (v) => v + " px" },
+    { key: "shade", type: "slider", label: "Затемнение фона", min: 0, max: 100, step: 5, default: 100, format: (v) => v + "%" },
   ],
+  panel(ctx) {
+    const keys = ["font", "weight", "upper", "lineHeight", "gap", "activeColor", "dim", "glow", "fill", "side", "coverSize", "progress", "volume", "bgBlur", "shade", "fontSize", "align", "background", "showInfo", "blurFar"];
+    return h("div", { class: "raf-row", style: { marginTop: "12px" } },
+      ui.button("Открыть тексты для просмотра", () => { hub.close(); lyrics.open(); }, { iconName: "mic" }),
+      ui.button("Сбросить оформление", () => { keys.forEach((k) => settings.remove(`p:lyrics:${k}`)); hub.render(); R.toast("Оформление текстов сброшено"); }));
+  },
 
   start(ctx) {
     let root = null;
@@ -176,6 +198,18 @@ plugins.define({
       els.cur = h("span", null, "0:00");
       els.dur = h("span", null, "0:00");
       els.lines = h("div", { class: "raf-ly-lines" });
+      // Громкость: ползунок Spotify (0–100%), колесо мыши ±5%
+      els.vol = h("input", { type: "range", class: "raf-ly-volrange", min: "0", max: "100", step: "1", value: "50", "aria-label": "Громкость" });
+      els.volPct = h("span", { class: "raf-ly-volpct" }, "");
+      const pb = R.svc("PlaybackAPI");
+      const paintVol = (v) => { els.vol.value = String(Math.round(v * 100)); els.vol.style.setProperty("--v", v * 100 + "%"); els.volPct.textContent = Math.round(v * 100) + "%"; };
+      els.syncVol = async () => { try { const v = Number(await pb.getVolume()); if (Number.isFinite(v)) paintVol(v); } catch {} };
+      els.vol.addEventListener("input", () => { const v = Number(els.vol.value) / 100; paintVol(v); pb && pb.setVolume(v); });
+      els.vol.addEventListener("wheel", (e) => { e.preventDefault(); const v = clamp((Number(els.vol.value) + (e.deltaY < 0 ? 5 : -5)) / 100, 0, 1); paintVol(v); pb && pb.setVolume(v); }, { passive: false });
+      els.volRow = h("div", { class: "raf-ly-vol" },
+        h("button", { class: "raf-ly-volicon", "aria-label": "Без звука", onClick: () => { const v = Number(els.vol.value) > 0 ? 0 : (els.lastVol || 0.5); if (v === 0) els.lastVol = Number(els.vol.value) / 100; paintVol(v); pb && pb.setVolume(v); } }, icon("volume", 18)),
+        els.vol, els.volPct);
+      els.volRow.addEventListener("mouseenter", els.syncVol);
       els.scroller = h("main", { class: "raf-ly-scroller" }, els.lines);
       els.status = h("div", { class: "raf-ly-status" });
       els.source = h("span", { class: "raf-ly-source" });
@@ -204,6 +238,7 @@ plugins.define({
             els.cover,
             h("div", { class: "raf-ly-meta" }, els.title, els.artist),
             h("div", { class: "raf-ly-progress" }, progress, h("div", { class: "raf-ly-times" }, els.cur, els.dur)),
+            els.volRow,
             h("div", { class: "raf-ly-controls" },
               h("button", { class: "raf-ly-ctl", "aria-label": "Предыдущий", onClick: () => player.prev() }, icon("prev", 22)),
               els.playBtn,
@@ -231,13 +266,33 @@ plugins.define({
 
     const applyOptions = () => {
       if (!root) return;
-      root.style.setProperty("--ly-size", ctx.get("fontSize") + "px");
+      const st = root.style;
+      st.setProperty("--ly-size", ctx.get("fontSize") + "px");
+      const font = ctx.get("font");
+      font ? st.setProperty("--ly-font", `"${font}", var(--raf-font)`) : st.removeProperty("--ly-font");
+      st.setProperty("--ly-weight", ctx.get("weight"));
+      st.setProperty("--ly-lh", ctx.get("lineHeight") / 100);
+      st.setProperty("--ly-gap", ctx.get("gap") / 100);
+      st.setProperty("--ly-dim", ctx.get("dim") / 100);
+      st.setProperty("--ly-cover", ctx.get("coverSize") / 100);
+      st.setProperty("--ly-bgblur", ctx.get("bgBlur") + "px");
+      st.setProperty("--ly-shade", ctx.get("shade") / 100);
+      root.dataset.active = ctx.get("activeColor");
+      root.dataset.side = ctx.get("side");
+      root.dataset.progress = ctx.get("progress");
+      root.classList.toggle("is-upper", ctx.get("upper"));
+      root.classList.toggle("no-glow", !ctx.get("glow"));
+      root.classList.toggle("no-fill", !ctx.get("fill"));
+      root.classList.toggle("no-volume", !ctx.get("volume"));
       root.dataset.align = ctx.get("align");
       root.dataset.bg = ctx.get("background");
       root.classList.toggle("no-info", !ctx.get("showInfo"));
       root.classList.toggle("no-blur", !ctx.get("blurFar") || document.documentElement.classList.contains("raf-turbo-noblur"));
     };
-    ["fontSize", "align", "background", "showInfo", "blurFar"].forEach((k) => ctx.onSetting(k, () => { applyOptions(); if (k === "fontSize" || k === "align") applyScroll(false); }));
+    const LAYOUT = ["fontSize", "align", "font", "weight", "upper", "lineHeight", "gap", "side", "coverSize"];
+    ["background", "showInfo", "blurFar", "activeColor", "dim", "glow", "fill", "volume", "bgBlur", "shade", ...LAYOUT].forEach((k) =>
+      ctx.onSetting(k, () => { applyOptions(); if (LAYOUT.includes(k)) requestAnimationFrame(() => { applyScroll(false); drawWave(); }); }));
+    ctx.onSetting("progress", () => { applyOptions(); if (root) loadWave(player.item()); });
     ctx.onSetting("offset", () => sync(true));
 
     // ---------- Трек ----------
@@ -283,6 +338,7 @@ plugins.define({
     const loadWave = async (item) => {
       wave = null;
       els.progress.classList.remove("has-wave");
+      if (ctx.get("progress") !== "wave" || !item) return;
       try {
         const bins = await getWave(item);
         if (!root || player.item()?.uri !== item.uri) return;
@@ -293,7 +349,7 @@ plugins.define({
       }
     };
     const drawWave = () => {
-      if (!wave || !root) return;
+      if (!wave || !root || ctx.get("progress") !== "wave") return;
       const w = els.progress.clientWidth, hgt = 44;
       if (!w) return;
       const dpr = window.devicePixelRatio || 1;
@@ -448,6 +504,7 @@ plugins.define({
       clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) els.cur.textContent = fmtTime(player.position()); }, 1000);
       renderTrack();
       paintProgress();
+      els.syncVol();
     };
     lyrics.close = () => {
       if (!root) return;

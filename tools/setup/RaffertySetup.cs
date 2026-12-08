@@ -428,6 +428,8 @@ namespace Rafferty.Setup
         readonly Label status = new Label();
         readonly Bar bar = new Bar();
         readonly TextBox logBox = new TextBox();
+        readonly Label details = new Label();
+        int baseHeight;
         readonly CheckRow autostart = new CheckRow("Запускать вместе с Windows", "Sound Booster и автообновление Rafferty работают в фоне");
         readonly CheckRow restart = new CheckRow("Перезапустить Spotify сейчас", "Иначе Rafferty появится при следующем запуске Spotify");
         readonly FlatButton main;
@@ -440,7 +442,7 @@ namespace Rafferty.Setup
             Text = uninstall ? "Удаление Rafferty" : "Установка Rafferty";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
-            ClientSize = new Size(560, uninstall ? 360 : 470);
+            ClientSize = new Size(560, uninstall ? 300 : 404);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -470,9 +472,10 @@ namespace Rafferty.Setup
             Controls.Add(status);
             y += 32;
             bar.SetBounds(x, y, w, 6);
+            bar.Visible = false;                  // пустая полоса до начала установки выглядит как поле ввода
             Controls.Add(bar);
-            y += 18;
 
+            // Журнал спрятан под окном: «Подробнее» раздвигает окно вниз
             logBox.Multiline = true;
             logBox.ReadOnly = true;
             logBox.ScrollBars = ScrollBars.None;   // светлая системная полоса выбивается из тёмного окна; колесо мыши работает
@@ -480,8 +483,17 @@ namespace Rafferty.Setup
             logBox.BackColor = Palette.Panel;
             logBox.ForeColor = Palette.Sub;
             logBox.Font = new Font("Consolas", 8.5f);
-            logBox.SetBounds(x, y, w, ClientSize.Height - y - 84);
+            logBox.SetBounds(x, ClientSize.Height + 4, w, 150);
             Controls.Add(logBox);
+            details.Text = "Подробнее";
+            details.ForeColor = Palette.Sub;
+            details.Font = new Font("Segoe UI", 9.5f, FontStyle.Underline);
+            details.Cursor = Cursors.Hand;
+            details.AutoSize = true;
+            details.Visible = false;
+            details.Location = new Point(x, ClientSize.Height - 52);
+            details.Click += delegate { ToggleLog(); };
+            Controls.Add(details);
 
             main = new FlatButton(uninstall ? "Удалить" : (installed == null ? "Установить" : (installed == pkgVersion ? "Переустановить" : "Обновить")), true);
             second = new FlatButton("Отмена", false);
@@ -493,6 +505,17 @@ namespace Rafferty.Setup
             Controls.Add(second);
             AcceptButtonLike();
         }
+
+        void ToggleLog() { ShowLog(ClientSize.Height == baseHeight); }
+        void ShowLog(bool show)
+        {
+            if (baseHeight == 0) baseHeight = ClientSize.Height;
+            int extra = logBox.Bottom - baseHeight + (int)(24 * DeviceDpi / 96f);
+            ClientSize = new Size(ClientSize.Width, show ? baseHeight + extra : baseHeight);
+            details.Text = show ? "Скрыть подробности" : "Подробнее";
+        }
+
+        protected override void OnShown(EventArgs e) { base.OnShown(e); baseHeight = ClientSize.Height; }
 
         void AcceptButtonLike()
         {
@@ -558,6 +581,8 @@ namespace Rafferty.Setup
                 return;
             }
             working = true;
+            bar.Visible = true;
+            details.Visible = true;
             main.Enabled = false; second.Enabled = false;
             autostart.Enabled = false; restart.Enabled = false;
             bar.Start();
@@ -586,6 +611,7 @@ namespace Rafferty.Setup
                 status.ForeColor = Palette.Err;
                 status.Text = "Ошибка: " + error;
                 Log("[x] " + error);
+                ShowLog(true);
                 main.Text = "Повторить"; main.Enabled = true; second.Enabled = true;
                 autostart.Enabled = true; restart.Enabled = true;
                 return;

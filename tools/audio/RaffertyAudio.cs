@@ -428,16 +428,28 @@ namespace RaffertyAudio
                 watcher.Renamed += (s, e) => debounce.Change(15000, Timeout.Infinite);
                 watcher.EnableRaisingEvents = true;
             }
-            periodic = new Timer(_ => Run("update"), null, 90000, 6 * 3600 * 1000);
+            periodic = new Timer(_ => { if (Enabled) Run("update"); }, null, 90000, 6 * 3600 * 1000);
         }
 
-        static void Run(string action)
+        // Автообновление выключают в настройках Rafferty: флаг-файл рядом с модулем.
+        // Починка патча после обновления Spotify работает всегда.
+        static string OffFlag { get { return Path.Combine(Program.Home, "autoupdate-off.flag"); } }
+        public static bool Enabled { get { return !File.Exists(OffFlag); } }
+        public static void SetEnabled(bool on)
+        {
+            try { if (on) File.Delete(OffFlag); else File.WriteAllText(OffFlag, "off"); } catch { }
+        }
+        public static bool Busy { get { lock (Sync) return running != null && !running.HasExited; } }
+
+        public static bool RunNow() { return Run("update"); }
+
+        static bool Run(string action)
         {
             lock (Sync)
             {
-                if (running != null && !running.HasExited) return;
+                if (running != null && !running.HasExited) return false;
                 string script = Path.Combine(Program.Home, "rafferty.ps1");
-                if (!File.Exists(script)) return;
+                if (!File.Exists(script)) return false;
                 try
                 {
                     var psi = new ProcessStartInfo("powershell.exe",
@@ -445,8 +457,9 @@ namespace RaffertyAudio
                     { UseShellExecute = false, CreateNoWindow = true };
                     running = Process.Start(psi);
                     Program.Log("автообновление: " + action);
+                    return true;
                 }
-                catch (Exception e) { Program.Log("автообновление: " + e.Message); }
+                catch (Exception e) { Program.Log("автообновление: " + e.Message); return false; }
             }
         }
     }
@@ -457,7 +470,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "2";
+        public const string Version = "3";
 
         static volatile int targetPct = 100;
         static volatile bool active;
@@ -693,15 +706,42 @@ namespace RaffertyAudio
                             }
                         if (targetPct > 100 && !active) Thread.Sleep(250);   // дать включиться, чтобы ответ был честным
                     }
+                    else if (path == "/update") Updater.RunNow();
+                    else if (path == "/autoupdate") Updater.SetEnabled(query.Contains("on=1"));
                     else if (path != "/status") { Reply(s, "404 Not Found", "{\"ok\":false}", origin); return; }
 
                     string installed = ReadText(Path.Combine(Home, "dist", "version.txt")).Replace("\"", "");
                     string json = "{\"ok\":true,\"version\":\"" + Version + "\",\"installed\":\"" + installed + "\",\"pct\":" + targetPct + ",\"active\":" + (active ? "true" : "false") +
-                                  ",\"error\":\"" + lastError.Replace("\\", "\\\\").Replace("\"", "'") + "\"}";
+                                  ",\"error\":\"" + Json(lastError) + "\"" +
+                                  ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
+                                  ",\"updateLog\":\"" + Json(LastLine(Path.Combine(Home, "update.log"))) + "\"}";
                     Reply(s, "200 OK", json, origin);
                 }
                 catch (Exception e) { Log("запрос: " + e.Message); }
             }
+        }
+
+        static string Json(string v)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in v ?? "")
+            {
+                if (ch == '"' || ch == '\\') sb.Append('\\').Append(ch);
+                else if (ch < ' ') sb.Append(' ');
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        static string LastLine(string file)
+        {
+            try
+            {
+                string[] all = File.ReadAllLines(file, Encoding.UTF8);
+                for (int i = all.Length - 1; i >= 0; i--) if (all[i].Trim().Length > 0) return all[i].Trim();
+            }
+            catch { }
+            return "";
         }
 
         static void Reply(Stream s, string status, string body, string origin)

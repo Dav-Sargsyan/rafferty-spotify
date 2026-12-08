@@ -68,7 +68,7 @@ plugins.define({
     };
 
     // Кнопка у плеера
-    const btn = h("button", { class: "raf-np-btn", "aria-label": "Корзина", title: "В корзину (Ctrl+Shift+D)" }, icon("trash", 16));
+    const btn = h("button", { class: "raf-np-btn", "aria-label": "Корзина", title: "Больше не играть (Ctrl+Shift+D)" }, icon("trash", 16));
     btn.addEventListener("click", () => {
       const item = player.item();
       if (!item) return;
@@ -77,11 +77,31 @@ plugins.define({
         ui.button(`Трек «${item.name}»`, () => { ui.closePopover(); banTrack(item); }, { iconName: "trash" }),
         (item.artists || []).map((a) => ui.button(`Исполнителя ${a.name}`, () => { ui.closePopover(); banArtist(a); }, { iconName: "eyeoff" }))));
     });
-    const mount = () => {
-      const anchor = document.querySelector(".raf-np-btn:not([aria-label='Корзина'])") || document.querySelector('[data-testid="lyrics-button"]') || document.querySelector('[data-testid="control-button-queue"]');
-      if (anchor && anchor.parentElement && btn.nextElementSibling !== anchor) anchor.parentElement.insertBefore(btn, anchor);
+    // Левая часть плеера, рядом с названием трека и кнопкой «Добавить в любимые».
+    // data-testid у этого блока в разных версиях Spotify разный, поэтому ищем от названия трека.
+    btn.classList.add("raf-trash-btn");
+    const TITLE = '[data-testid="context-item-info-title"], [data-testid="context-item-link"]';
+    const leftColumn = () => {
+      const title = document.querySelector(TITLE);
+      const controls = document.querySelector('[data-testid="player-controls"], [data-testid="control-button-playpause"]');
+      if (!title || !controls) return null;
+      let col = title;
+      while (col.parentElement && !col.parentElement.contains(controls)) col = col.parentElement;
+      return col.parentElement ? col : null;
     };
-    ctx.watch('[data-testid="control-button-queue"]', mount);
+    const mount = () => {
+      const col = leftColumn();
+      if (!col) return;
+      const add = col.querySelector('[data-testid="add-button"], button[aria-checked], button[aria-label*="Liked" i], button[aria-label*="любим" i], button[aria-label*="медиатек" i]');
+      if (add) { if (add.nextElementSibling !== btn) add.after(btn); return; }
+      const title = col.querySelector(TITLE);
+      // Нет кнопки «Добавить»: ставим справа от блока с названием
+      let info = title;
+      while (info.parentElement && info.parentElement !== col && info.parentElement.children.length < 2) info = info.parentElement;
+      if (info.nextElementSibling !== btn) info.after(btn);
+    };
+    ctx.watch(TITLE, () => mount());
+    ctx.on(player, "songchange", () => setTimeout(mount, 300));
     ctx.onStop(() => { btn.remove(); ui.closePopover(); });
     ctx.hotkey("ctrl+shift+d", () => banTrack(), "Текущий трек в корзину");
 
@@ -104,6 +124,11 @@ plugins.define({
     ctx.onStop(() => { this.panel = null; });
 
     check();
-    if (DEV) R.devTests.trash = async () => ({ mounted: btn.isConnected, rulesOnCurrent: reason(player.item()) });
+    if (DEV) R.devTests.trash = async () => {
+      const w = leftColumn();
+      return { mounted: btn.isConnected, parent: btn.parentElement && (btn.parentElement.getAttribute("data-testid") || btn.parentElement.className), widget: !!w,
+        widgetButtons: w ? [...w.querySelectorAll("button")].map((b) => (b.getAttribute("data-testid") || "") + "|" + (b.getAttribute("aria-label") || "")) : null,
+        widgetKids: w ? [...w.children].map((c) => c.tagName + "." + (c.getAttribute("data-testid") || "")) : null, rulesOnCurrent: reason(player.item()) };
+    };
   },
 });

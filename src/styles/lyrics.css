@@ -24,7 +24,7 @@
 .raf-ly-bgimg {
   position: absolute; left: -15%; top: -15%; width: 130%; height: 130%;
   object-fit: cover;
-  filter: blur(90px) saturate(1.7) brightness(0.62);
+  filter: blur(var(--ly-bgblur, 90px)) saturate(1.7) brightness(0.62);
   transform: translateZ(0);
   opacity: 0;
   transition: opacity 0.9s;
@@ -39,6 +39,7 @@
 .raf-lyrics[data-bg="solid"] .raf-ly-bg { background: color-mix(in srgb, var(--ly-avg) 45%, #050507); }
 .raf-ly-shade {
   position: absolute; inset: 0;
+  opacity: var(--ly-shade, 1);
   background:
     linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.12) 45%, rgba(0, 0, 0, 0.3)),
     linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 25%, transparent 75%, rgba(0, 0, 0, 0.4));
@@ -122,12 +123,12 @@
 .raf-lyrics.is-plain .raf-ly-pad { height: 14vh; }
 
 .raf-ly-line {
-  padding: calc(var(--ly-size) * 0.26) 0;
-  font: 700 var(--ly-size) / 1.25 var(--ly-font);
+  padding: calc(var(--ly-size) * var(--ly-gap, 0.26)) 0;
+  font: var(--ly-weight, 700) var(--ly-size) / var(--ly-lh, 1.25) var(--ly-font);
   letter-spacing: normal;
   word-spacing: 0.04em;
   text-wrap: balance;
-  color: rgba(255, 255, 255, 0.34);
+  color: rgba(255, 255, 255, var(--ly-dim, 0.34));
   cursor: pointer;
   transform-origin: left center;
   transform: scale(0.965);
@@ -135,10 +136,10 @@
 }
 .raf-lyrics[data-align="center"] .raf-ly-line { text-align: center; transform-origin: center center; }
 .raf-ly-line:hover { color: rgba(255, 255, 255, 0.62); }
-.raf-ly-line.is-past { color: rgba(255, 255, 255, 0.42); }
+.raf-ly-line.is-past { color: rgba(255, 255, 255, calc(var(--ly-dim, 0.34) + 0.08)); }
 .raf-ly-line.is-gap .raf-ly-text { font-size: 0.55em; letter-spacing: 0.4em; }
 .raf-ly-line.is-active {
-  color: #fff;
+  color: var(--ly-active-c);
   transform: none;
   filter: drop-shadow(0 0 calc(var(--ly-size) * 0.4) rgba(var(--ly-accent-rgb), 0.45));
 }
@@ -153,7 +154,7 @@
 
 /* Заливка активной строки по ходу пения */
 .raf-ly-line.is-active.is-filling .raf-ly-text {
-  background-image: linear-gradient(90deg, #fff 0%, #fff 46%, rgba(255, 255, 255, 0.45) 54%, rgba(255, 255, 255, 0.45) 100%);
+  background-image: linear-gradient(90deg, var(--ly-active-c) 0%, var(--ly-active-c) 46%, rgba(255, 255, 255, 0.45) 54%, rgba(255, 255, 255, 0.45) 100%);
   background-size: 220% 100%;
   background-position: 100% 0;
   -webkit-background-clip: text;
@@ -201,3 +202,31 @@
 }
 .raf-np-btn:hover { color: var(--text-base, #fff); transform: scale(1.06); }
 .raf-np-spark { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--raf-accent, #a78bfa); box-shadow: 0 0 6px var(--raf-accent, #a78bfa); }
+
+/* ===== Оформление из настроек ===== */
+.raf-lyrics { --ly-active-c: #fff; }
+.raf-lyrics[data-active="cover"] { --ly-active-c: color-mix(in srgb, var(--ly-accent) 70%, #fff); }
+.raf-lyrics[data-active="accent"] { --ly-active-c: var(--raf-accent, #a78bfa); }
+.raf-lyrics.is-upper .raf-ly-line { text-transform: uppercase; letter-spacing: 0.02em; }
+.raf-lyrics.no-glow .raf-ly-line.is-active { filter: none; }
+.raf-lyrics.no-fill .raf-ly-line.is-active.is-filling .raf-ly-text { animation: none; background: none; color: inherit; }
+.raf-ly-cover { width: calc(100% * var(--ly-cover, 1)); align-self: center; }
+.raf-lyrics[data-side="right"]:not(.no-info) .raf-ly-body { grid-template-columns: 1fr minmax(260px, 30%); }
+.raf-lyrics[data-side="right"]:not(.no-info) .raf-ly-info { grid-column: 2; }
+.raf-lyrics[data-side="right"]:not(.no-info) .raf-ly-scroller,
+.raf-lyrics[data-side="right"]:not(.no-info) .raf-ly-status { grid-column: 1; }
+.raf-lyrics[data-progress="none"] .raf-ly-progress { display: none; }
+
+/* Громкость */
+.raf-ly-vol { display: flex; align-items: center; gap: 10px; }
+.raf-lyrics.no-volume .raf-ly-vol { display: none; }
+.raf-ly-volicon { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: rgba(255, 255, 255, 0.75); cursor: pointer; flex: 0 0 auto; }
+.raf-ly-volicon:hover { color: #fff; }
+.raf-ly-volrange {
+  -webkit-appearance: none; appearance: none; flex: 1; height: 5px; border-radius: 5px; margin: 0; cursor: pointer;
+  background: linear-gradient(90deg, #fff var(--v, 50%), rgba(255, 255, 255, 0.18) var(--v, 50%));
+}
+.raf-ly-vol:hover .raf-ly-volrange { background: linear-gradient(90deg, var(--ly-accent) var(--v, 50%), rgba(255, 255, 255, 0.18) var(--v, 50%)); }
+.raf-ly-volrange::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; opacity: 0; transition: opacity 0.15s; }
+.raf-ly-vol:hover .raf-ly-volrange::-webkit-slider-thumb { opacity: 1; }
+.raf-ly-volpct { min-width: 38px; text-align: right; font: 600 12px var(--raf-font); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.55); }

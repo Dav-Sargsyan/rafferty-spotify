@@ -278,6 +278,7 @@ function Update {
   $current = Get-InstalledVersion
   if (-not $latest -or ($current -and $latest -le $current)) {
     Write-Step "Последняя версия уже стоит ($current)"
+    Write-Log "update: последняя версия уже стоит ($current)"
     Repair
     return
   }

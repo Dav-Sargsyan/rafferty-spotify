@@ -52,6 +52,7 @@ const ICONS = {
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7-.4 1-1.3 2.4-2.6 3.7M6.6 6.6C4.5 8 3 10.1 2 12c1 2.5 5 7 10 7 1.8 0 3.4-.6 4.8-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  mini: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="7.5" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>',
   skip: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
 };
 const icon = (name, size = 18) => {
@@ -119,21 +120,54 @@ const watch = (R.watch = (sel, cb, opts = {}) => {
 document.addEventListener("DOMContentLoaded", () => { ensureObserver(); scheduleWatchers(); }, { once: true });
 
 // ---------- Горячие клавиши ----------
+// Каждое действие регистрируется со своим сочетанием по умолчанию (оно же id).
+// Пользователь может переназначить или отключить его: settings "hotkeys" = { id: "ctrl+alt+x" | "" }.
 const hotkeys = new Map();
+const hotkeyOverrides = () => settings.get("hotkeys", {});
+const hotkeyCombo = (id) => { const o = hotkeyOverrides(); return id in o ? o[id] : id; };
 R.hotkey = (combo, fn, label) => {
-  hotkeys.set(combo.toLowerCase(), { fn, label, combo });
-  return () => hotkeys.delete(combo.toLowerCase());
+  const id = combo.toLowerCase();
+  hotkeys.set(id, { fn, label, id });
+  return () => hotkeys.delete(id);
 };
-R.hotkeyList = () => [...hotkeys.values()].filter((h) => h.label).map((h) => ({ combo: h.combo, label: h.label }));
-window.addEventListener("keydown", (e) => {
-  if (!hotkeys.size) return;
-  const t = e.target;
-  if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName)) && e.key !== "Escape") return;
+R.hotkeyList = () => [...hotkeys.values()].filter((h) => h.label).map((h) => ({ id: h.id, combo: hotkeyCombo(h.id), label: h.label, custom: h.id in hotkeyOverrides() }));
+R.setHotkey = (id, combo) => {
+  const o = { ...hotkeyOverrides() };
+  if (combo === null || combo === id) delete o[id]; else o[id] = combo;
+  // Сочетание может принадлежать только одному действию: у прежнего владельца оно снимается
+  if (combo) for (const h of hotkeys.values()) if (h.id !== id && hotkeyCombo(h.id) === combo) o[h.id] = "";
+  settings.set("hotkeys", o);
+};
+R.resetHotkeys = () => settings.set("hotkeys", {});
+R.hotkeyPaused = false;   // пока в настройках ждём новое сочетание
+
+// Сочетание из события. Буквы и цифры берём по физической клавише (e.code),
+// чтобы Ctrl+Shift+K работал и в русской раскладке.
+R.comboFromEvent = (e) => {
+  let key = e.key;
+  const m = /^(?:Key([A-Z])|Digit(\d))$/.exec(e.code || "");
+  if (m) key = (m[1] || m[2]).toLowerCase();
+  else key = key === " " ? "space" : key.toLowerCase();
+  if (["control", "shift", "alt", "meta"].includes(key)) return null;
   const parts = [];
   if (e.ctrlKey) parts.push("ctrl");
   if (e.altKey) parts.push("alt");
   if (e.shiftKey) parts.push("shift");
-  parts.push(e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase());
-  const k = hotkeys.get(parts.join("+"));
-  if (k) { e.preventDefault(); e.stopPropagation(); try { k.fn(e); } catch (x) { warn(x); } }
+  parts.push(key);
+  return parts.join("+");
+};
+R.formatCombo = (c) => (c ? c.replace(/arrow/g, "").split("+").map((x) => (x === "space" ? "Пробел" : x[0].toUpperCase() + x.slice(1))).join(" + ") : "—");
+
+window.addEventListener("keydown", (e) => {
+  if (!hotkeys.size || R.hotkeyPaused) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName)) && e.key !== "Escape") return;
+  const combo = R.comboFromEvent(e);
+  if (!combo) return;
+  for (const k of hotkeys.values()) {
+    if (hotkeyCombo(k.id) !== combo) continue;
+    e.preventDefault(); e.stopPropagation();
+    try { k.fn(e); } catch (x) { warn(x); }
+    return;
+  }
 }, true);
