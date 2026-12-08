@@ -450,7 +450,9 @@ namespace Rafferty.Setup
             ForeColor = Palette.Text;
             Font = new Font("Segoe UI", 9.5f);
             DoubleBuffered = true;
-            try { Icon = Ui.MakeIcon(); } catch { }
+            // Иконка окна — та же, что у файла установщика
+            try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); }
+            catch { try { Icon = Ui.MakeIcon(); } catch { } }
 
             int x = 36, w = ClientSize.Width - 72, y = 132;
             if (!uninstall)

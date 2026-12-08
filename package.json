@@ -1,6 +1,6 @@
 {
   "name": "rafferty",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Лёгкий мод-лоадер для Spotify Desktop: плагины, темы, тексты на весь экран, Sound Booster, автообновление",
   "type": "module",
