@@ -155,6 +155,9 @@ namespace RaffertyAudio
 
     static class Native
     {
+        [DllImport("psapi.dll", SetLastError = true)]
+        public static extern bool EmptyWorkingSet(IntPtr hProcess);
+
         [DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = false)]
         public static extern void ActivateAudioInterfaceAsync(
             [MarshalAs(UnmanagedType.LPWStr)] string deviceInterfacePath,
@@ -261,6 +264,24 @@ namespace RaffertyAudio
     {
         static readonly string StateFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify", "audio-muted.flag");
         static readonly object Sync = new object();
+
+        // Компакт-режим: отдать Windows неиспользуемую память Spotify, как система делает со
+        // свёрнутыми окнами. Нужные страницы вернутся сами при обращении; аудио не прерывается.
+        public static long Trim()
+        {
+            long before = 0, after = 0;
+            foreach (var p in Process.GetProcessesByName("Spotify"))
+            {
+                try
+                {
+                    p.Refresh(); before += p.WorkingSet64;
+                    Native.EmptyWorkingSet(p.Handle);
+                    p.Refresh(); after += p.WorkingSet64;
+                }
+                catch { }
+            }
+            return (before - after) / (1024 * 1024);
+        }
 
         public static Process Root()
         {
@@ -664,7 +685,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "4";
+        public const string Version = "5";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -929,6 +950,12 @@ namespace RaffertyAudio
                         if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" || u.Host != "api.music.yandex.net")
                         { Reply(s, "400 Bad Request", "{\"ok\":false,\"error\":\"адрес не разрешён\"}", origin); return; }
                         Reply(s, "200 OK", Fetch(u), origin);
+                        return;
+                    }
+                    else if (path == "/trim")
+                    {
+                        long mb = Spotify.Trim();
+                        Reply(s, "200 OK", "{\"ok\":true,\"freedMB\":" + mb + "}", origin);
                         return;
                     }
                     else if (path == "/update") Updater.RunNow();

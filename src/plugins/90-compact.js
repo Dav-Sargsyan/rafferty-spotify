@@ -14,6 +14,7 @@ plugins.define({
     { key: "bg", type: "select", label: "Фон", default: "color", options: [{ value: "color", label: "Цвет обложки (легче всего)" }, { value: "cover", label: "Размытая обложка" }, { value: "black", label: "Чёрный" }] },
     { key: "progress", type: "toggle", label: "Полоса прогресса", default: true },
     { key: "volume", type: "toggle", label: "Громкость", default: true },
+    { key: "lite", type: "toggle", label: "Освобождать память", default: true, hint: "Spotify уходит на пустую страницу и закрывает правую панель, а аудиомодуль возвращает Windows неиспользуемую память (около 1 ГБ → меньше 100 МБ). При выходе всё возвращается как было" },
     { key: "button", type: "toggle", label: "Кнопка в верхней панели", default: true, hint: "Слева от аватарки" },
   ],
 
@@ -104,6 +105,37 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
     };
     ["bg", "progress", "volume"].forEach((k) => ctx.onSetting(k, applyOptions));
 
+    // Выгрузка интерфейса: страница (картинки, сетки карточек) и правая панель (видео, обложки)
+    // размонтируются React-ом, и память под них освобождается. При выходе возвращаем как было.
+    const RIGHT_PANEL = ["control-button-npv", "control-button-queue", "lyrics-button", "control-button-connect-device"];
+    const unload = () => {
+      try {
+        const hist = R.platform.getHistory();
+        const loc = hist.location || {};
+        els.prevPath = (loc.pathname || "/") + (loc.search || "");
+        if (els.prevPath !== "/rafferty-compact") hist.push("/rafferty-compact");
+      } catch (e) { warn("компакт: страница", e); }
+      els.panels = [];
+      for (const id of RIGHT_PANEL) {
+        const b = document.querySelector(`[data-testid="${id}"]`) || (id === "control-button-npv" ? document.querySelector('button[aria-label="Now playing view"], button[aria-label="Экран «Сейчас играет»"]') : null);
+        if (b && (b.getAttribute("aria-pressed") === "true" || b.classList.contains("control-button--active") || b.getAttribute("data-active") === "true")) { b.click(); els.panels.push(id); }
+      }
+    };
+    // Chromium не спешит отдавать освобождённое: просим аудиомодуль сбросить рабочий набор
+    // Spotify — после выгрузки страницы и ещё раз, когда отработает сборщик мусора
+    const trim = async () => {
+      try { const r = await fetch(`${AUDIO_URL}/trim`, { cache: "no-store" }); const j = await r.json(); if (DEV) (els.trimmed = els.trimmed || []).push(j.freedMB); } catch {}
+    };
+    const scheduleTrim = () => {
+      const a = setTimeout(trim, 2500), b = setTimeout(trim, 30000);
+      unsubs.push(() => { clearTimeout(a); clearTimeout(b); });
+    };
+    const reload = () => {
+      // Сначала панель (кнопки живут в плеере и не размонтированы), потом страница
+      for (const id of els.panels || []) { const b = document.querySelector(`[data-testid="${id}"]`) || (id === "control-button-npv" ? document.querySelector('button[aria-label="Now playing view"], button[aria-label="Экран «Сейчас играет»"]') : null); if (b) b.click(); }
+      try { if (els.prevPath) R.platform.getHistory().push(els.prevPath); } catch (e) { warn("компакт: возврат", e); }
+    };
+
     const open = () => {
       if (root) return;
       els = {};
@@ -144,6 +176,7 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
       R.pauseWatch(true);
       els.videos = [...document.querySelectorAll("video")].filter((v) => !v.paused);
       els.videos.forEach((v) => { try { v.pause(); } catch {} });
+      if (ctx.get("lite")) { unload(); scheduleTrim(); }
       applyOptions();
       renderTrack();
       paintProgress();
@@ -160,6 +193,7 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
       unsubs.splice(0).forEach((f) => f());
       document.documentElement.classList.remove("raf-compact-on");
       R.pauseWatch(false);
+      reload();
       (els.videos || []).forEach((v) => { if (v.isConnected) v.play().catch(() => {}); });
       el.classList.remove("raf-in");
       setTimeout(() => el.remove(), 260);
@@ -196,19 +230,22 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
     ctx.onStop(() => btn.remove());
 
     // Замер нагрузки: 10 с обычный режим, 10 с компакт. Процессор Spotify снимает снаружи PowerShell
-    if (DEV) R.devTests.compactPerf = async () => {
-      const lt = (from) => R.lag.events.filter((e) => e.t >= from).length;
-      const t0 = Date.now(), p0 = performance.now();
-      await sleep(10000);
-      const t1 = Date.now(), p1 = performance.now();
-      open();
-      await sleep(2000);   // переход сам по себе тяжёлый, считаем установившийся режим
-      const p2 = performance.now();
-      await sleep(10000);
-      const t2 = Date.now();
-      const longCompact = lt(p2);
-      close();
-      return { normal: [t0, t1], compact: [t1, t2], longTasksNormal: R.lag.events.filter((e) => e.t >= p0 && e.t < p1).length, longTasksCompact: longCompact };
+    // Замер памяти: обычный режим → компакт без выгрузки → обычный → компакт с выгрузкой.
+    // Память процессов снимает снаружи PowerShell по меткам времени из отчёта.
+    if (DEV) R.devTests.compactMem = async () => {
+      const snap = (name) => ({ name, t: Date.now(), heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null, nodes: document.getElementsByTagName("*").length, imgs: document.images.length, path: (R.platform.getHistory().location || {}).pathname });
+      const out = [];
+      const lite = ctx.get("lite");
+      R.platform.getHistory().push("/");
+      await sleep(12000); out.push(snap("normal"));
+      ctx.set("lite", false); open(); await sleep(20000); out.push(snap("compact"));
+      close(); await sleep(12000); out.push(snap("back"));
+      ctx.set("lite", true); open(); await sleep(8000); out.push(snap("liteTrim1")); await sleep(27000); out.push(snap("compactLite"));
+      const npv = document.querySelector('[data-testid="control-button-npv"]');
+      out.push({ panelsClosed: els.panels, trimmed: els.trimmed, rightButtons: [...document.querySelectorAll('[data-testid="now-playing-bar"] button, footer button')].slice(-12).map((b) => `${b.getAttribute("data-testid") || "-"}|${b.getAttribute("aria-label")}|${b.getAttribute("aria-pressed")}|${b.className.slice(0, 40)}`) });
+      close(); await sleep(3000); out.push(snap("restored"));
+      ctx.set("lite", lite);
+      return out;
     };
     if (DEV) R.devTests.compact = async () => {
       open(); await sleep(600);
