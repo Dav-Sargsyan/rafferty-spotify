@@ -57,6 +57,57 @@ modules.findByProps = (...props) => {
   return null;
 };
 
+// Найти экспорт по условию
+modules.find = (pred) => {
+  for (const e of allExports()) {
+    try { if (pred(e)) return e; } catch {}
+  }
+  return null;
+};
+
+// Запросы GraphQL клиента Spotify (поиск и др.): определения берём из самого клиента,
+// поэтому хеши запросов всегда совпадают с версией Spotify
+const gqlDefs = new Map();
+R.gqlDef = (name) => {
+  if (gqlDefs.get(name)) return gqlDefs.get(name);
+  let def = modules.find((e) => e.name === name && typeof e.sha256Hash === "string" && e.operation === "query");
+  if (!def) {
+    // В исходнике клиента: new X("searchDesktop","query","<sha256>",null)
+    const t = modules.require && modules.require.m;
+    const re = new RegExp(`"${name}","(query|mutation)","([0-9a-f]{64})"`);
+    for (const id of Object.keys(t || {})) {
+      const m = re.exec(Function.prototype.toString.call(t[id].__orig || t[id]));
+      if (m) { def = { name, operation: m[1], sha256Hash: m[2], value: null }; break; }
+    }
+  }
+  if (def) gqlDefs.set(name, def);
+  return def;
+};
+// Если модуль с запросом ещё не загружен (страница поиска не открывалась) — читаем исходник
+// его чанка напрямую: файлы клиента лежат на том же адресе, что и страница
+R.gqlDefAsync = async (name) => {
+  let def = R.gqlDef(name);
+  if (def) return def;
+  const files = ["xpui-routes-search.js", ...new Set(performance.getEntriesByType("resource").map((e) => e.name).filter((n) => /\/[\w-]+\.js$/.test(n) && n.startsWith(location.origin)).map((n) => n.split("/").pop()))];
+  const re = new RegExp(`"${name}","(query|mutation)","([0-9a-f]{64})"`);
+  for (const f of files) {
+    try {
+      const src = await (await fetch("/" + f)).text();
+      const m = re.exec(src);
+      if (m) { def = { name, operation: m[1], sha256Hash: m[2], value: null }; gqlDefs.set(name, def); return def; }
+    } catch {}
+  }
+  return null;
+};
+R.gql = async (name, vars) => {
+  const def = await R.gqlDefAsync(name);
+  if (!def) throw new Error("нет запроса " + name);
+  const load = R.svc("GraphQLLoader");
+  const res = await load(def, vars);
+  if (res && res.errors && res.errors.length && !res.data) throw new Error(res.errors[0].message);
+  return res;
+};
+
 // Найти id модуля по строкам в его исходнике
 modules.findIdByCode = (...needles) => {
   const t = modules.require && modules.require.m;

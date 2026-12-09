@@ -52,6 +52,10 @@ const ICONS = {
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7-.4 1-1.3 2.4-2.6 3.7M6.6 6.6C4.5 8 3 10.1 2 12c1 2.5 5 7 10 7 1.8 0 3.4-.6 4.8-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+  wave: '<path d="M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0"/><path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".55"/><path d="M2 7c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".55"/>',
+  import: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   mini: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="7.5" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>',
   skip: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
 };
@@ -105,10 +109,17 @@ function scheduleWatchers() {
   setTimeout(runWatchers, 150);
 }
 function ensureObserver() {
-  if (observer || !document.body) return;
+  if (observer || watchPaused || !document.body) return;
   observer = new MutationObserver(scheduleWatchers);
   observer.observe(document.body, { childList: true, subtree: true });
 }
+// Пауза наблюдателя (компакт-режим): интерфейс под ним скрыт, следить за ним незачем
+let watchPaused = false;
+R.pauseWatch = (on) => {
+  watchPaused = !!on;
+  if (on) { if (observer) { observer.disconnect(); observer = null; } }
+  else { ensureObserver(); scheduleWatchers(); }
+};
 // cb(el) вызывается, когда элемент появился или DOM изменился, пока он есть.
 // Колбэк должен быть идемпотентным (сам проверять, вставлено ли уже своё).
 const watch = (R.watch = (sel, cb, opts = {}) => {

@@ -84,7 +84,7 @@ plugins.define({
     chip.addEventListener("wheel", (e) => { e.preventDefault(); set(st.pct + (e.deltaY < 0 ? 10 : -10)); }, { passive: false });
 
     const statusText = () => {
-      if (st.online === false) return ["bad", "Аудиомодуль не запущен, усиление не работает. Запустите его командой <code>rafferty-spotify audio</code>"];
+      if (st.online === false) return ["bad", "Аудиомодуль не отвечает. Он запускается сам вместе с Windows и после установки; жду, проверяю каждые 2 секунды. Если не появится — переустановите Rafferty."];
       if (st.error && st.pct > 100) return ["bad", "Модуль: " + st.error];
       if (st.pct <= 100) return ["", "Обычная громкость Spotify. Модуль ждёт и звук не трогает."];
       return ["", st.active ? "Усиление работает" : "Включаю…"];
@@ -110,6 +110,8 @@ plugins.define({
       };
       listeners.add(paint);
       paint();
+      // Пока открыт поповер и модуля нет — переспрашиваем: модуль мог перезапускаться при обновлении
+      const retry = setInterval(() => { if (!pop.isConnected) clearInterval(retry); else if (st.online === false) call(st.pct > 100 ? `/boost?v=${st.pct}` : "/status"); }, 2000);
       const pop = ui.popover(chip, h("div", { class: "raf-boost-pop" },
         h("div", { class: "raf-boost-head" }, h("div", { class: "raf-boost-title" }, "Sound Booster"), value),
         slider,

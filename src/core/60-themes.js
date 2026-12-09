@@ -101,8 +101,10 @@ let wallCover = null;
 
 function lookCss(t, L) {
   let css = "";
-  // Прозрачные панели: сквозь них виден фон приложения
-  if (L.glass > 0 && t.bg) {
+  // Прозрачные панели нужны только когда есть свой фон приложения: без него сквозь них
+  // видно чёрное окно, и градиенты страниц Spotify обрываются полосой
+  const hasWall = L.bgMode !== "theme";
+  if (hasWall && L.glass > 0 && t.bg) {
     const p = paletteFor(t).base;
     const a = 1 - L.glass / 100;
     const keys = ["--background-base", "--background-press", "--background-highlight", "--background-elevated-base", "--background-elevated-highlight", "--background-elevated-press"];
@@ -120,7 +122,8 @@ function lookCss(t, L) {
     const pad = L.blur ? -L.blur * 2 : 0;
     css += `body::before{content:"";position:fixed;inset:${pad}px;z-index:0;pointer-events:none;background:${wall};${L.blur ? `filter:blur(${L.blur}px);` : ""}}
 body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(0,0,0,${L.dim / 100});}
-#main{position:relative;z-index:1;background:transparent !important;}`;
+#main{position:relative;z-index:1;background:transparent !important;}
+.raf-clear,#global-nav-bar{background:transparent !important;}`;
   }
   // Шрифт интерфейса
   if (L.font) {
@@ -138,6 +141,48 @@ themes.currentId = () => settings.get("theme", "midnight");
 themes.custom = () => settings.get("theme:custom", { bg: "#0d0d12", accent: "#a78bfa" });
 themes.look = () => ({ ...LOOK_DEFAULTS, ...settings.get("theme:look", {}) });
 themes.setLook = (patch) => { settings.set("theme:look", { ...themes.look(), ...patch }); themes.apply(); };
+
+// Свой фон закрывают сплошные контейнеры Spotify между #main и #main-view (у них хешированные
+// классы). Помечаем их классом raf-clear, когда фон включён; React их почти не пересоздаёт.
+const markWallClear = () => {
+  const on = themes.look().bgMode !== "theme";
+  document.querySelectorAll(".raf-clear").forEach((e) => { if (!on) e.classList.remove("raf-clear"); });
+  if (!on) return;
+  const mv = document.getElementById("main-view");
+  for (let e = mv && mv.parentElement; e && e.id !== "main" && e !== document.body; e = e.parentElement) e.classList.add("raf-clear");
+};
+R.watch("#main-view", markWallClear);
+themes.on("change", markWallClear);
+
+if (DEV) {
+  // Какие слои Spotify закрывают фон приложения: на секунду включаем градиент и смотрим, что над ним
+  R.devTests = R.devTests || {};
+  R.devTests.wallpaper = async () => {
+    const saved = settings.get("theme:look", undefined);
+    themes.setLook({ bgMode: "gradient", glass: 40 });
+    await sleep(400);
+    const opaque = [];
+    for (const [x, y] of [[innerWidth * 0.5, innerHeight * 0.5], [innerWidth * 0.12, innerHeight * 0.5], [innerWidth * 0.5, 30]]) {
+      const stack = document.elementsFromPoint(x, y);
+      const row = [];
+      for (const e of stack) {
+        const cs = getComputedStyle(e);
+        const bg = cs.backgroundColor, img = cs.backgroundImage;
+        const m = /rgba?\(([^)]+)\)/.exec(bg);
+        const a = m ? (m[1].split(",")[3] === undefined ? 1 : parseFloat(m[1].split(",")[3])) : 0;
+        if (a > 0.05 || (img && img !== "none")) row.push(`${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${String(e.className).split(" ").slice(0, 2).join(".")}[${e.getAttribute("data-testid") || ""}] bg=${bg} img=${img === "none" ? "" : img.slice(0, 40)}`);
+        if (e === document.body) break;
+      }
+      opaque.push({ at: [Math.round(x), Math.round(y)], layers: row.slice(0, 12) });
+    }
+    const before = getComputedStyle(document.body, "::before");
+    const res = { mainExists: !!document.getElementById("main"), bodyKids: [...document.body.children].map((c) => c.tagName + (c.id ? "#" + c.id : "")).slice(0, 10),
+      beforeBg: before.backgroundImage.slice(0, 60), beforeZ: before.zIndex, opaque };
+    if (saved === undefined) settings.remove("theme:look"); else settings.set("theme:look", saved);
+    themes.apply();
+    return res;
+  };
+}
 themes.setWallCover = (url) => {
   if (url === wallCover) return;
   wallCover = url;

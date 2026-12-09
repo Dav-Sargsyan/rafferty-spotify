@@ -139,6 +139,11 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
       if (fwd) root.style.setProperty("--ly-top-left", Math.round(fwd.getBoundingClientRect().right + 14) + "px");
       document.body.append(root);
       document.documentElement.classList.add("raf-compact-on");
+      // Скрытый интерфейс не рисуется (content-visibility), а ещё: не следим за DOM и
+      // останавливаем видео-обложки Canvas — они декодируются даже когда их не видно
+      R.pauseWatch(true);
+      els.videos = [...document.querySelectorAll("video")].filter((v) => !v.paused);
+      els.videos.forEach((v) => { try { v.pause(); } catch {} });
       applyOptions();
       renderTrack();
       paintProgress();
@@ -154,6 +159,8 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
       root = null;
       unsubs.splice(0).forEach((f) => f());
       document.documentElement.classList.remove("raf-compact-on");
+      R.pauseWatch(false);
+      (els.videos || []).forEach((v) => { if (v.isConnected) v.play().catch(() => {}); });
       el.classList.remove("raf-in");
       setTimeout(() => el.remove(), 260);
     }
@@ -188,6 +195,21 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
     ctx.onSetting("button", mount);
     ctx.onStop(() => btn.remove());
 
+    // Замер нагрузки: 10 с обычный режим, 10 с компакт. Процессор Spotify снимает снаружи PowerShell
+    if (DEV) R.devTests.compactPerf = async () => {
+      const lt = (from) => R.lag.events.filter((e) => e.t >= from).length;
+      const t0 = Date.now(), p0 = performance.now();
+      await sleep(10000);
+      const t1 = Date.now(), p1 = performance.now();
+      open();
+      await sleep(2000);   // переход сам по себе тяжёлый, считаем установившийся режим
+      const p2 = performance.now();
+      await sleep(10000);
+      const t2 = Date.now();
+      const longCompact = lt(p2);
+      close();
+      return { normal: [t0, t1], compact: [t1, t2], longTasksNormal: R.lag.events.filter((e) => e.t >= p0 && e.t < p1).length, longTasksCompact: longCompact };
+    };
     if (DEV) R.devTests.compact = async () => {
       open(); await sleep(600);
       const r = { open: !!root, title: root && els.title.textContent, hiddenMain: getComputedStyle(document.querySelector("body > div:not(.raf-compact)") || document.body).contentVisibility, btn: btn.isConnected };
