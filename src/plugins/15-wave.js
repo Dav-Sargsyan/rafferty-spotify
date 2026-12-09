@@ -1,20 +1,47 @@
-// «Моя волна»: бесконечный поток под ваш вкус, как DJ в Spotify или «Моя волна» в Яндексе.
-// Затравка — ваши любимые и недавние треки, из них Spotify строит радио, волна смешивает
-// несколько радио, убирает уже слышанное и корзину и подкладывает в очередь по 10 треков.
-// Волна учится на ходу: пропущенное в первые секунды — меньше такого, дослушанное и лайкнутое — больше.
+// «Моя волна»: бесконечный поток под ваш вкус.
+//
+// Профиль вкуса (хранится между запусками):
+//   - статистика Rafferty: что вы слушаете, со свежим весом (неделя важнее месяца);
+//   - «набирающие» исполнители: слушаете чаще, чем раньше;
+//   - отзывы волны: быстрые пропуски, дослушивания и лайки;
+//   - звучание: средние темп, энергия, танцевальность, настроение ваших треков.
+// Порция из 10 треков = знакомое (ваши частые и любимые) + новое (радио Spotify по вашим трекам
+// и исполнителям, тематические плейлисты), новое сортируется по близости к вашему звучанию.
+// Доля знакомого настраивается и сама подстраивается: пропускаете новое — знакомого больше.
+// Публичный веб-API Spotify для этого клиента отвечает 429, поэтому всё через внутренние сервисы.
 
-const WAVE_MODES = [
-  ["mix", "Микс"],
-  ["fav", "Любимое"],
-  ["new", "Незнакомое"],
-  ["fresh", "Свежее"],
+const WAVE_BASES = [
+  ["my", "Моя волна"],
+  ["track", "От трека"],
+  ["artist", "Исполнитель"],
+  ["playlist", "Плейлист"],
 ];
-const WAVE_MOODS = [
-  ["any", "Любое"],
-  ["energy", "Бодрое"],
-  ["calm", "Спокойное"],
-  ["happy", "Весёлое"],
-  ["sad", "Грустное"],
+// fit(f) → 0…1, насколько трек подходит по звучанию; q — поиск тематических плейлистов [ru, en]
+const WAVE_VIBES = {
+  any: { label: "Любое" },
+  energy: { label: "Энергичное", fit: (f) => f.energy >= 0.65 ? f.energy : 0, q: ["энергичный рэп", "energy hype"] },
+  happy: { label: "Весёлое", fit: (f) => f.valence >= 0.55 && f.energy >= 0.4 ? f.valence : 0, q: ["весёлые песни", "happy hits"] },
+  calm: { label: "Спокойное", fit: (f) => f.energy <= 0.5 ? 1 - f.energy : 0, q: ["спокойная музыка", "chill vibes"] },
+  sad: { label: "Грустное", fit: (f) => f.valence <= 0.4 && f.energy <= 0.7 ? 1 - f.valence : 0, q: ["грустный рэп", "sad songs"] },
+  love: { label: "Про любовь", fit: (f) => f.valence >= 0.25 && f.valence <= 0.75 && f.energy <= 0.68 ? 0.7 + f.acousticness * 0.3 : 0, q: ["песни о любви", "love songs"] },
+  dark: { label: "Мрачное", fit: (f) => f.valence <= 0.32 && f.energy >= 0.4 ? 1 - f.valence : 0, q: ["мрачный рэп", "dark trap"] },
+  workout: { label: "Тренировка", fit: (f) => f.energy >= 0.7 && f.tempo >= 105 ? f.energy : 0, q: ["рэп для тренировки", "workout"] },
+  party: { label: "Вечеринка", fit: (f) => f.danceability >= 0.66 && f.energy >= 0.6 ? f.danceability : 0, q: ["вечеринка хиты", "party hits"] },
+  focus: { label: "Фокус", fit: (f) => f.energy <= 0.55 && f.speechiness <= 0.15 ? 1 - f.speechiness : 0, q: ["музыка для учёбы", "deep focus"] },
+  night: { label: "Ночь", fit: (f) => f.energy <= 0.5 ? 1 - f.energy : 0, q: ["ночной вайб", "late night vibes"] },
+  drive: { label: "В дороге", fit: (f) => f.energy >= 0.5 && f.energy <= 0.88 && f.tempo >= 95 ? 0.6 + f.valence * 0.4 : 0, q: ["музыка в машину", "road trip"] },
+};
+const WAVE_MOODS = ["any", "energy", "happy", "calm", "sad", "love", "dark"];
+const WAVE_ACTS = ["workout", "party", "focus", "night", "drive"];
+const WAVE_GENRES = [
+  ["any", "Любой", null],
+  ["rap", "Рэп", ["русский рэп", "rap"]],
+  ["pop", "Поп", ["русский поп", "pop hits"]],
+  ["rock", "Рок", ["русский рок", "rock classics"]],
+  ["electro", "Электроника", ["электроника", "electronic"]],
+  ["rnb", "R&B", ["русский r&b", "r&b"]],
+  ["phonk", "Фонк", ["фонк", "phonk"]],
+  ["indie", "Инди", ["русский инди", "indie"]],
 ];
 
 plugins.define({
@@ -23,198 +50,306 @@ plugins.define({
   category: "sound",
   icon: "wave",
   tags: ["dj", "радио", "рекомендации", "волна"],
-  description: "Бесконечный поток музыки под ваш вкус, как DJ в Spotify. Учится на ходу: пропуски и лайки меняют, что играет дальше. Характер (любимое, незнакомое, свежее) и настроение. Кнопка с волной сверху, Ctrl+Shift+W.",
-  settings: [
-    { key: "mode", type: "select", label: "Характер", default: "mix", options: WAVE_MODES.map(([value, label]) => ({ value, label })) },
-    { key: "mood", type: "select", label: "Настроение", default: "any", options: WAVE_MOODS.map(([value, label]) => ({ value, label })) },
-    { key: "button", type: "toggle", label: "Кнопка в верхней панели", default: true },
-  ],
+  description: "Бесконечный поток под ваш вкус: опирается на то, что вы слушаете сейчас и стали слушать чаще, подмешивает похожее по звучанию и исполнителям. Основа (ваш вкус, трек, исполнитель, плейлист), настроение, занятие и жанр. Плитка над плейлистами слева, Ctrl+Shift+W.",
+  settings: [],
 
   start(ctx) {
     const SP = "https://spclient.wg.spotify.com";
-    const API = "https://api.spotify.com/v1";
     const idOf = (uri) => String(uri || "").split(":").pop();
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    const getJson = async (url) => { const r = await R.spotifyFetch(url); if (!r.ok) throw new Error(`${r.status} ${url.split("?")[0].slice(-60)}`); return r.json(); };
+    const DAY = 864e5;
 
-    // ---------- Состояние волны ----------
-    const w = {
-      on: false,
-      busy: false,
-      queued: new Map(),     // uri → трек, который мы положили в очередь
-      played: new Set(),     // что уже звучало в этой волне
-      seeds: [],             // затравка: uri треков
-      likedArtists: new Map(), // uri → вес (дослушанные, лайкнутые)
-      lessArtists: new Map(),  // uri → вес (пропущенные)
-      cur: null, curStart: 0,
-      count: 0,
-      source: "",
+    const cfg = () => ({
+      base: ctx.get("base") || "my",
+      vibe: WAVE_VIBES[ctx.get("vibe")] ? ctx.get("vibe") : "any",
+      genre: ctx.get("genre") || "any",
+      fam: ctx.get("fam") ?? 65,                 // доля знакомого, %
+      playlist: ctx.get("playlist") || null,     // { uri, name }
+    });
+
+    // ---------- Треки из разных источников → один вид ----------
+    const T = (uri, name, artists, dur) => ({ uri, name: name || "", artists: (artists || []).filter((a) => a && a.uri), duration_ms: dur || 0 });
+    const normTrack = (t) => t && t.uri && String(t.uri).startsWith("spotify:track:")
+      ? T(t.uri, t.name, (t.artists && t.artists.length ? t.artists : t.album && t.album.artist ? [t.album.artist] : []).map((a) => ({ uri: a.uri, name: a.name })), (t.duration && t.duration.milliseconds) || t.duration_ms)
+      : null;
+    const playlistTracks = async (uri, limit = 100) => {
+      const c = await R.svc("PlaylistAPI").getContents(uri, { limit, offset: 0 });
+      return (c.items || []).map(normTrack).filter(Boolean);
     };
-    const listeners = new Set();
-    const notify = () => listeners.forEach((f) => { try { f(); } catch {} });
 
-    // ---------- Источники ----------
-    // Публичный веб-API Spotify для этого клиента ограничен (429), поэтому только внутренние
-    // сервисы клиента: библиотека, плейлисты, радио «по мотивам» через spclient.
-    const normTrack = (t) => t && t.uri && String(t.uri).startsWith("spotify:track:") ? {
-      uri: t.uri,
-      name: t.name,
-      duration_ms: (t.duration && t.duration.milliseconds) || t.duration_ms || 0,
-      artists: (t.artists && t.artists.length ? t.artists : t.album && t.album.artist ? [t.album.artist] : []).map((a) => ({ uri: a.uri, name: a.name })),
-      year: parseInt(String((t.album && (t.album.releaseDate || t.album.release_date || (t.album.date && t.album.date.year))) || "").slice(0, 4), 10) || 0,
-    } : null;
-
-    let likedCache = null;
+    let likedCache = null, likedAt = 0;
     const liked = async () => {
-      if (likedCache) return likedCache;
+      if (likedCache && Date.now() - likedAt < 10 * 60000) return likedCache;
       const out = [];
       try {
         const lib = R.svc("LibraryAPI");
         const first = await lib.getTracks({ limit: 50, offset: 0 });
         out.push(...(first.items || []));
-        // Ещё две случайные страницы, чтобы волна не крутилась вокруг последних лайков
         const total = first.totalLength || first.total || 0;
-        for (let k = 0; k < 2 && total > 100; k++) {
-          const off = 50 + Math.floor(Math.random() * (total - 100));
-          out.push(...((await lib.getTracks({ limit: 50, offset: off })).items || []));
-        }
+        for (let k = 0; k < 3 && total > 100; k++) out.push(...((await lib.getTracks({ limit: 50, offset: 50 + Math.floor(Math.random() * (total - 100)) })).items || []));
       } catch (e) { warn("волна: лайки", e); }
       likedCache = out.map(normTrack).filter(Boolean);
-      setTimeout(() => { likedCache = null; }, 10 * 60000);
+      likedAt = Date.now();
       return likedCache;
     };
-    const likedSet = async () => new Set((await liked()).map((t) => t.uri));
 
-    // Частое за последние 2 недели по локальной статистике
-    const top = async () => {
-      const plays = settings.get("p:stats:plays", []) || [], meta = settings.get("p:stats:meta", {}) || {};
-      const cut = Date.now() - 14 * 864e5, cnt = new Map();
-      for (const p of plays) if (p.t > cut) cnt.set(p.u, (cnt.get(p.u) || 0) + 1);
-      return [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([u]) => ({ uri: u, name: (meta[u] || {}).n || "", artists: (meta[u] || {}).au ? [{ uri: meta[u].au, name: meta[u].an }] : [] }));
-    };
-
-    // Радио Spotify по треку: плейлист «по мотивам», ~50 треков
     const radio = async (uri) => {
       const r = await R.spotifyFetch(`${SP}/inspiredby-mix/v2/seed_to_playlist/${uri}?response-format=json`);
       if (!r.ok) throw new Error("радио: " + r.status);
       const j = await r.json();
       const pl = j && j.mediaItems && j.mediaItems[0] && j.mediaItems[0].uri;
       if (!pl) throw new Error("нет радио");
-      const c = await R.svc("PlaylistAPI").getContents(pl, { limit: 100, offset: 0 });
-      return (c.items || []).map(normTrack).filter(Boolean);
+      return playlistTracks(pl);
+    };
+    const safe = async (p) => { try { return await p; } catch (e) { warn("волна:", e && e.message); return []; } };
+
+    const artistTop = async (uri) => {
+      const r = await R.gql("queryArtistOverview", { uri, locale: "", includePrerelease: false });
+      const items = (((((r.data || {}).artistUnion || {}).discography || {}).topTracks || {}).items) || [];
+      return items.map((x) => x.track || x).filter((t) => t && t.uri).map((t) => T(t.uri, t.name, ((t.artists && t.artists.items) || []).map((a) => ({ uri: a.uri, name: a.profile && a.profile.name })), t.duration && t.duration.totalMilliseconds));
     };
 
-    // Настроение: аудиопризнаки из spclient (по треку, с кэшем); если недоступны — не фильтруем
-    let featuresOk = true;
-    const featCache = new Map();
-    const features = async (tracks) => {
-      if (!featuresOk || !tracks.length) return null;
-      const map = new Map();
-      const need = tracks.filter((t) => !featCache.has(t.uri)).slice(0, 40);
-      let fails = 0;
-      await Promise.all(need.map(async (t) => {
-        try {
-          const r = await R.spotifyFetch(`${SP}/audio-attributes/v1/audio-features/${idOf(t.uri)}?format=json`);
-          if (!r.ok) throw new Error(r.status);
-          featCache.set(t.uri, await r.json());
-        } catch { fails++; }
-      }));
-      if (need.length && fails === need.length) { featuresOk = false; warn("волна: аудиопризнаки недоступны"); return null; }
-      for (const t of tracks) if (featCache.has(t.uri)) map.set(t.uri, featCache.get(t.uri));
-      return map;
+    const searchPlaylists = async (term) => {
+      const r = await R.gql("searchDesktop", { searchTerm: term, offset: 0, limit: 6, numberOfTopResults: 5, includeAudiobooks: false, includePreReleases: false, includeLocalConcertsField: false, includeArtistHasConcertsField: false });
+      const items = ((((r.data || {}).searchV2 || {}).playlists || {}).items || []).map((x) => x.data || x).filter((d) => d && d.uri);
+      // Плейлисты самого Spotify обычно точнее пользовательских
+      return items.sort((a, b) => (b.uri.includes(":37i9dQZF1") ? 1 : 0) - (a.uri.includes(":37i9dQZF1") ? 1 : 0)).slice(0, 2).map((d) => d.uri);
     };
+    const themed = async (queries, ru) => {
+      const out = [];
+      const qs = ru ? queries : queries.slice().reverse();
+      for (const q of qs.slice(0, 2)) for (const pl of await safe(searchPlaylists(q))) out.push(...(await safe(playlistTracks(pl, 80))));
+      return out;
+    };
+
+    // ---------- Звучание треков (кэш переживает перезапуск) ----------
+    const FKEYS = ["energy", "valence", "danceability", "acousticness", "speechiness", "instrumentalness", "tempo"];
+    const featStore = ctx.get("feat") || {};          // id → [7 чисел]
+    let featDirty = false;
+    const featOf = (uri) => { const a = featStore[idOf(uri)]; if (!a) return null; const f = {}; FKEYS.forEach((k, i) => (f[k] = a[i])); return f; };
+    const loadFeatures = async (tracks, cap = 140) => {
+      const need = [...new Set(tracks.map((t) => idOf(t.uri)))].filter((id) => !featStore[id]).slice(0, cap);
+      let i = 0;
+      const worker = async () => {
+        while (i < need.length) {
+          const id = need[i++];
+          try {
+            const r = await R.spotifyFetch(`${SP}/audio-attributes/v1/audio-features/${id}?format=json`);
+            if (!r.ok) continue;
+            const f = await r.json();
+            featStore[id] = FKEYS.map((k) => Math.round((Number(f[k]) || 0) * 1000) / 1000);
+            featDirty = true;
+          } catch {}
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+      if (featDirty) {
+        const keys = Object.keys(featStore);
+        if (keys.length > 2000) keys.slice(0, keys.length - 2000).forEach((k) => delete featStore[k]);
+        ctx.set("feat", featStore);
+        featDirty = false;
+      }
+    };
+    const vec = (f) => [f.energy, f.valence, f.danceability, f.acousticness, f.speechiness, f.instrumentalness, Math.min(1, f.tempo / 200)];
+
+    // ---------- Профиль вкуса ----------
+    const fb = () => ctx.get("fb") || { t: {}, a: {}, adapt: 0 };
+    const saveFb = (x) => ctx.set("fb", x);
+    let profile = null, profileAt = 0;
+    const buildProfile = async () => {
+      if (profile && Date.now() - profileAt < 20 * 60000) return profile;
+      const plays = settings.get("p:stats:plays", []) || [], meta = settings.get("p:stats:meta", {}) || {};
+      const now = Date.now(), tScore = new Map(), aScore = new Map(), aWeek = new Map(), aBefore = new Map(), aName = new Map();
+      for (const p of plays) {
+        const age = (now - p.t) / DAY;
+        if (age > 120) continue;
+        const w = Math.exp(-age / 10);
+        tScore.set(p.u, (tScore.get(p.u) || 0) + w);
+        const m = meta[p.u] || {};
+        if (m.au) {
+          aScore.set(m.au, (aScore.get(m.au) || 0) + w);
+          aName.set(m.au, m.an || "");
+          if (age <= 7) aWeek.set(m.au, (aWeek.get(m.au) || 0) + 1);
+          else if (age <= 35) aBefore.set(m.au, (aBefore.get(m.au) || 0) + 1);
+        }
+      }
+      // Свежие лайки — тоже сигнал (первые в списке = недавние)
+      const lk = await liked();
+      lk.slice(0, 50).forEach((t, i) => { tScore.set(t.uri, (tScore.get(t.uri) || 0) + 0.6 * (1 - i / 50)); t.artists.forEach((a) => { aScore.set(a.uri, (aScore.get(a.uri) || 0) + 0.25); aName.set(a.uri, a.name); }); });
+      const f = fb();
+      for (const [a, s] of Object.entries(f.a)) aScore.set(a, (aScore.get(a) || 0) + s);
+      for (const [t, s] of Object.entries(f.t)) tScore.set(t, (tScore.get(t) || 0) + s);
+      // Набирающие: на этой неделе заметно чаще, чем в среднем за прошлый месяц
+      const rising = [...aWeek].filter(([a, n]) => n >= 3 && n > ((aBefore.get(a) || 0) / 4) * 1.8).sort((x, y) => y[1] - x[1]).map(([a]) => a).slice(0, 6);
+      rising.forEach((a) => aScore.set(a, (aScore.get(a) || 0) + 1.5));
+      const topTracks = [...tScore].filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).slice(0, 80).map(([u]) => u);
+      const topArtists = [...aScore].filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a]) => a);
+      const metaTrack = (u) => { const m = meta[u]; if (m) return T(u, m.n, m.au ? [{ uri: m.au, name: m.an }] : []); return lk.find((t) => t.uri === u) || null; };
+      // Звучание: среднее по вашим топ-трекам
+      const sample = topTracks.slice(0, 40).map(metaTrack).filter(Boolean);
+      await loadFeatures(sample, 60);
+      const vs = sample.map((t) => featOf(t.uri)).filter(Boolean).map(vec);
+      const taste = vs.length ? vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0) / vs.length) : null;
+      // Язык библиотеки: чтобы тематические плейлисты искать по-русски или по-английски
+      const names = sample.map((t) => t.name + " " + t.artists.map((a) => a.name).join(" ")).join(" ");
+      const cyr = (names.match(/[а-яё]/gi) || []).length, lat = (names.match(/[a-z]/gi) || []).length;
+      profile = { tScore, aScore, aName, rising, topTracks, topArtists, metaTrack, taste, ru: cyr * 3 >= lat, liked: new Set(lk.map((t) => t.uri)) };
+      profileAt = Date.now();
+      return profile;
+    };
+    const sim = (taste, uri) => {
+      const f = featOf(uri);
+      if (!taste || !f) return 0.5;
+      const v = vec(f);
+      let d = 0; for (let i = 0; i < v.length; i++) d += (v[i] - taste[i]) ** 2;
+      return Math.max(0, 1 - Math.sqrt(d) / 1.2);
+    };
+
+    // ---------- Состояние ----------
+    const w = { on: false, busy: false, queued: new Map(), played: new Set(), cur: null, curStart: 0, count: 0, label: "" };
+    const listeners = new Set();
+    const notify = () => listeners.forEach((f) => { try { f(); } catch {} });
+
     const banned = (t) => {
       const tr = settings.get("p:trash:tracks", []) || [], ar = settings.get("p:trash:artists", []) || [];
-      return tr.some((x) => x.uri === t.uri) || (t.artists || []).some((a) => ar.some((b) => b.uri === a.uri));
+      return tr.some((x) => x.uri === t.uri) || t.artists.some((a) => ar.some((b) => b.uri === a.uri));
     };
-    const recent = () => {
-      // Слышанное за последние 2 дня (по статистике) волна не повторяет
-      const plays = settings.get("p:stats:plays", []) || [];
-      const cut = Date.now() - 2 * 864e5;
-      const s = new Set();
+    const heardSince = (ms) => {
+      const plays = settings.get("p:stats:plays", []) || [], cut = Date.now() - ms, s = new Set();
       for (let i = plays.length - 1; i >= 0 && plays[i].t > cut; i--) s.add(plays[i].u);
       return s;
     };
+    const famShare = () => Math.max(0.25, Math.min(0.9, cfg().fam / 100 + (fb().adapt || 0)));
 
-    // ---------- Сборка следующей порции ----------
-    const pickSeeds = async () => {
-      const mode = ctx.get("mode");
-      const pool = [];
-      // Сначала то, что волна узнала в этой сессии: дослушанное и лайкнутое
-      const learned = [...w.played].filter((u) => w.queued.get(u) && w.queued.get(u).good).slice(-6);
-      pool.push(...learned);
-      const lk = await liked();
-      const tp = mode === "fav" || mode === "mix" ? await top() : [];
-      pool.push(...shuffle([...lk, ...tp].map((t) => t.uri)).slice(0, 8));
-      if (player.item() && player.item().uri && !w.on) pool.unshift(player.item().uri);
-      return shuffle([...new Set(pool)]).slice(0, 3);
-    };
-
+    // ---------- Порция ----------
     const nextBatch = async (n = 10) => {
-      const mode = ctx.get("mode"), mood = ctx.get("mood");
-      const seeds = await pickSeeds();
-      w.seeds = seeds;
-      let cand = [];
-      for (const s of seeds) { try { cand.push(...(await radio(s))); } catch (e) { warn("волна: радио", e.message); } }
-      const lk = await likedSet();
-      if (mode === "fav") cand.push(...shuffle((await liked()).slice()).slice(0, 25));
-      if (!cand.length) cand = shuffle((await liked()).slice());
-      const heard = recent();
-      const seen = new Set();
-      cand = cand.filter((t) => {
-        if (seen.has(t.uri) || w.played.has(t.uri) || w.queued.has(t.uri) || banned(t)) return false;
-        seen.add(t.uri);
-        if (heard.has(t.uri) && mode !== "fav") return false;
-        if (mode === "new" && lk.has(t.uri)) return false;
-        if (mode === "fresh" && t.year && t.year < new Date().getFullYear() - 1) return false;
-        return true;
-      });
-      // Вес: исполнители, которых вы дослушивали, выше; которых пропускали — ниже
-      const score = (t) => {
-        let s = Math.random();
-        for (const a of t.artists || []) { s += (w.likedArtists.get(a.uri) || 0) * 0.6; s -= (w.lessArtists.get(a.uri) || 0) * 0.9; }
-        if (mode === "fav" && lk.has(t.uri)) s += 0.8;
-        return s;
+      const c = cfg(), P = await buildProfile(), vibe = WAVE_VIBES[c.vibe], genre = WAVE_GENRES.find((g) => g[0] === c.genre);
+      const item = player.item(), curA = item && item.artists && item.artists[0] && item.artists[0].uri;
+      const f = fb();
+      const recent = heardSince(3 * 3600e3), recent60 = heardSince(60 * DAY);
+      const ok = (t) => t && !w.played.has(t.uri) && !w.queued.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2;
+
+      // Знакомое и новое по основе
+      let fam = [], fresh = [];
+      if (c.base === "my") {
+        fam = P.topTracks.map(P.metaTrack).filter(Boolean).concat(await liked());
+        const seeds = shuffle(P.topTracks.slice(0, 15)).slice(0, 2);
+        const arts = shuffle([...P.rising, ...P.topArtists.slice(0, 8)]).slice(0, 2);
+        for (const s of seeds) fresh.push(...(await safe(radio(s))));
+        for (const a of arts) fresh.push(...(await safe(radio(a))));
+      } else if (c.base === "track" && item) {
+        fresh.push(...(await safe(radio(item.uri))));
+        if (curA) fresh.push(...(await safe(radio(curA))));
+        fam = fresh.filter((t) => P.liked.has(t.uri) || P.tScore.has(t.uri)).concat(P.topTracks.map(P.metaTrack).filter((t) => t && t.artists.some((a) => a.uri === curA)));
+      } else if (c.base === "artist" && curA) {
+        const top = await safe(artistTop(curA));
+        fam = top.concat(P.topTracks.map(P.metaTrack).filter((t) => t && t.artists.some((a) => a.uri === curA)));
+        fresh.push(...(await safe(radio(curA))));
+        for (const t of shuffle(top.slice(0, 5)).slice(0, 1)) fresh.push(...(await safe(radio(t.uri))));
+      } else if (c.base === "playlist" && c.playlist) {
+        fam = await safe(playlistTracks(c.playlist.uri, 300));
+        for (const t of shuffle(fam.slice()).slice(0, 2)) fresh.push(...(await safe(radio(t.uri))));
+      } else {
+        fam = P.topTracks.map(P.metaTrack).filter(Boolean).concat(await liked());
+      }
+      // Тематические плейлисты под настроение / занятие / жанр
+      const q = [];
+      if (genre && genre[2] && vibe.q) q.push([`${genre[2][0]} ${vibe.q[0].split(" ")[0]}`, `${vibe.q[1]} ${genre[2][1]}`]);
+      else if (genre && genre[2]) q.push(genre[2]);
+      else if (vibe.q) q.push(vibe.q);
+      let themedSet = null;
+      for (const qq of q) { const tt = await themed(qq, P.ru); fresh.push(...tt); themedSet = new Set([...(themedSet || []), ...tt.map((t) => t.uri)]); }
+      // Жанр: исполнители из жанровых плейлистов задают «рамку» и для знакомого
+      let genreArtists = null;
+      if (genre && genre[2] && themedSet) genreArtists = new Set(fresh.filter((t) => themedSet.has(t.uri)).flatMap((t) => t.artists.map((a) => a.uri)));
+
+      const dedup = (list) => { const s = new Set(); return list.filter((t) => ok(t) && !s.has(t.uri) && s.add(t.uri)); };
+      fam = dedup(fam).filter((t) => !recent.has(t.uri));
+      fresh = dedup(fresh).filter((t) => !P.liked.has(t.uri) && !recent60.has(t.uri) && !P.tScore.has(t.uri));
+      if (genreArtists && genreArtists.size) {
+        const g = fam.filter((t) => t.artists.some((a) => genreArtists.has(a.uri)));
+        if (g.length >= 4) fam = g;
+        const gf = fresh.filter((t) => themedSet.has(t.uri) || t.artists.some((a) => genreArtists.has(a.uri)));
+        if (gf.length >= 6) fresh = gf;
+      }
+
+      // Звучание: подгружаем для кандидатов (с кэшем), фильтруем по вайбу мягко
+      fam = shuffle(fam).slice(0, 120);
+      fresh = shuffle(fresh).slice(0, 160);
+      // С настроением звучание нужно знать у всех кандидатов, иначе неподходящее проскочит
+      await loadFeatures(vibe.fit ? [...fam.slice(0, 100), ...fresh.slice(0, 120)] : [...fam.slice(0, 40), ...fresh.slice(0, 100)], vibe.fit ? 220 : 140);
+      const vibeOk = (list, min) => {
+        if (!vibe.fit) return list;
+        const good = list.filter((t) => { const ff = featOf(t.uri); return ff && vibe.fit(ff) > 0; });
+        if (good.length >= min) return good;
+        const loose = list.filter((t) => { const ff = featOf(t.uri); return !ff || vibe.fit(ff) > 0; });
+        return loose.length >= min ? loose : list;
       };
-      if (mood !== "any") {
-        const f = await features(cand);
-        // Трек без признаков не выкидываем: лучше лишний трек, чем пустая волна
-        if (f) { const m = cand.filter((t) => !f.has(t.uri) || moodOk(f.get(t.uri), mood)); if (m.length >= 5) cand = m; }
-      }
-      cand.sort((a, b) => score(b) - score(a));
-      // Не больше двух треков одного исполнителя в порции
+      fam = vibeOk(fam, 3); fresh = vibeOk(fresh, 5);
+
+      const aff = (t) => t.artists.reduce((s, a) => s + Math.min(3, P.aScore.get(a.uri) || 0) + (f.a[a.uri] || 0) * 0.5, 0);
+      const vfit = (t) => { const ff = featOf(t.uri); return vibe.fit && ff ? vibe.fit(ff) : 0.5; };
+      const famScore = (t) => Math.min(4, P.tScore.get(t.uri) || 0) * 0.8 + aff(t) * 0.3 + vfit(t) * 0.6 + Math.random() * 1.2;
+      const newScore = (t) => sim(P.taste, t.uri) * 1.6 + aff(t) * 0.5 + vfit(t) * 0.8 + (themedSet && themedSet.has(t.uri) ? 0.3 : 0) + Math.random() * 0.5;
+      fam.sort((a, b) => famScore(b) - famScore(a));
+      fresh.sort((a, b) => newScore(b) - newScore(a));
+
+      // Смешиваем по доле знакомого; не больше 2 треков исполнителя и не подряд
+      const nf = Math.round(n * famShare());
       const per = new Map(), out = [];
-      for (const t of cand) {
-        const a = (t.artists && t.artists[0] && t.artists[0].uri) || t.uri;
-        if ((per.get(a) || 0) >= 2) continue;
-        per.set(a, (per.get(a) || 0) + 1);
-        out.push(t);
-        if (out.length >= n) break;
+      const take = (list, k) => { const res = []; for (const t of list) { if (res.length >= k) break; const a = (t.artists[0] || {}).uri || t.uri; if ((per.get(a) || 0) >= 2) continue; per.set(a, (per.get(a) || 0) + 1); res.push(t); } return res; };
+      const A = take(fam, nf), B = take(fresh, n - A.length);
+      if (A.length + B.length < n) A.push(...take(fam.filter((t) => !A.includes(t)), n - A.length - B.length));
+      let i = 0, j = 0;
+      while (out.length < A.length + B.length) {
+        const wantFam = (j >= B.length) || (i < A.length && (out.length === 0 || i / Math.max(1, out.length) < famShare()));
+        const t = wantFam ? A[i++] : B[j++];
+        if (t) out.push(Object.assign(t, { _fam: wantFam }));
       }
+      for (let k = 1; k < out.length; k++) if (out[k].artists[0] && out[k - 1].artists[0] && out[k].artists[0].uri === out[k - 1].artists[0].uri && k + 1 < out.length) [out[k], out[k + 1]] = [out[k + 1], out[k]];
       return out;
     };
 
     const enqueue = async (tracks) => {
       for (const t of tracks) w.queued.set(t.uri, { t, good: false });
-      await player.api.addToQueue(tracks.map((t) => ({ uri: t.uri })));
+      if (tracks.length) await player.api.addToQueue(tracks.map((t) => ({ uri: t.uri })));
+    };
+    const label = () => {
+      const c = cfg(), parts = [];
+      const it = player.item();
+      if (c.base === "track") parts.push("от «" + (w.seedName || (it && it.name) || "трека") + "»");
+      else if (c.base === "artist") parts.push(w.seedName || "исполнитель");
+      else if (c.base === "playlist") parts.push(c.playlist ? c.playlist.name : "плейлист");
+      if (c.vibe !== "any") parts.push(WAVE_VIBES[c.vibe].label.toLowerCase());
+      if (c.genre !== "any") parts.push(WAVE_GENRES.find((g) => g[0] === c.genre)[1].toLowerCase());
+      return parts.join(" · ") || "по вашему вкусу";
     };
 
-    // ---------- Запуск и остановка ----------
-    const start = async () => {
+    // ---------- Запуск, перестройка, остановка ----------
+    const start = async ({ keepCurrent = false } = {}) => {
       if (w.busy) return;
       w.busy = true; notify();
       try {
+        const it = player.item();
+        const c = cfg();
+        w.seedName = c.base === "track" ? it && it.name : c.base === "artist" ? it && it.artists && it.artists[0] && it.artists[0].name : "";
         const batch = await nextBatch(12);
-        if (!batch.length) throw new Error("не нашлось треков: Spotify не отдал радио");
-        w.on = true; w.played.clear(); w.queued.clear(); w.count = 0;
+        if (!batch.length) throw new Error("не нашлось треков");
+        const playing = keepCurrent && w.on && w.cur;
+        w.queued = new Map(playing ? [[w.cur.uri, { t: w.cur, good: false }]] : []);
+        if (!playing) { w.played.clear(); w.count = 0; }
+        w.on = true;
+        w.label = label();
         try { if (player.api.clearQueue) await player.api.clearQueue(); } catch {}
-        const [first, ...rest] = batch;
-        w.queued.set(first.uri, { t: first, good: false });
-        await player.api.play({ uri: first.uri }, {}, {});
-        await enqueue(rest);
-        R.toast("Моя волна запущена");
+        if (playing) await enqueue(batch);
+        else {
+          const [first, ...rest] = batch;
+          w.queued.set(first.uri, { t: first, good: false });
+          await player.api.play({ uri: first.uri }, {}, {});
+          await enqueue(rest);
+        }
+        R.toast(playing ? "Волна перестроена" : "Моя волна: " + w.label, { ms: 1800 });
       } catch (e) {
-        w.on = false;
         R.toast("Волна не запустилась: " + e.message, { ms: 4000 });
         warn("волна", e);
       } finally { w.busy = false; notify(); }
@@ -226,24 +361,30 @@ plugins.define({
       if (why) R.toast(why, { ms: 1800 });
     };
     const toggle = () => (w.on ? stop("Волна остановлена") : start());
+    let rebuildT = 0;
+    const changed = () => { if (w.on) { clearTimeout(rebuildT); rebuildT = setTimeout(() => start({ keepCurrent: true }), 700); } notify(); };
 
-    // ---------- Обучение и подкачка ----------
-    ctx.on(player, "songchange", async (s, prev) => {
+    // ---------- Обучение ----------
+    ctx.on(player, "songchange", async () => {
       const item = player.item();
       if (!w.on || !item || player.isAd({ item })) return;
-      // Оценка предыдущего трека волны
       if (w.cur && w.queued.has(w.cur.uri)) {
-        const listened = Date.now() - w.curStart;
-        const dur = w.cur.duration_ms || 180000;
-        const bump = (map, t, k) => (t.artists || []).forEach((a) => map.set(a.uri, (map.get(a.uri) || 0) + k));
-        if (listened < Math.min(30000, dur * 0.25)) bump(w.lessArtists, w.cur, 1);
-        else if (listened > dur * 0.7) { bump(w.likedArtists, w.cur, 1); w.queued.get(w.cur.uri).good = true; }
+        const listened = Date.now() - w.curStart, dur = w.cur.duration_ms || player.duration() || 180000;
+        const f = fb();
+        const bump = (k) => w.cur.artists.forEach((a) => (f.a[a.uri] = Math.max(-4, Math.min(6, (f.a[a.uri] || 0) + k))));
+        if (listened < Math.min(30000, dur * 0.25)) {
+          bump(-0.6); f.t[w.cur.uri] = (f.t[w.cur.uri] || 0) - 1.2;
+          if (!w.cur._fam) f.adapt = Math.min(0.2, (f.adapt || 0) + 0.03);
+        } else if (listened > dur * 0.7) {
+          bump(0.3); w.queued.get(w.cur.uri).good = true;
+          if (!w.cur._fam) f.adapt = Math.max(-0.2, (f.adapt || 0) - 0.015);
+        }
+        // Старые отзывы постепенно вытесняются, чтобы давние пропуски не держались вечно
+        if (Object.keys(f.t).length > 800) f.t = Object.fromEntries(Object.entries(f.t).slice(-600));
+        saveFb(f);
+        profileAt = 0;
       }
-      if (!w.queued.has(item.uri)) {
-        // Вы включили что-то своё — волна уступает
-        stop("Волна остановлена: играет другое");
-        return;
-      }
+      if (!w.queued.has(item.uri)) { stop("Волна остановлена: играет другое"); return; }
       w.played.add(item.uri);
       w.cur = w.queued.get(item.uri).t;
       w.curStart = Date.now();
@@ -256,109 +397,231 @@ plugins.define({
         finally { w.busy = false; }
       }
     });
-    // Лайк текущего трека — сильный сигнал «ещё такого»
     ctx.on(player, "update", (s, prev) => {
-      if (!w.on || !w.cur || !s || !prev || !s.item || !prev.item || s.item.uri !== prev.item.uri) return;
-      const was = prev.item.metadata && prev.item.metadata["collection.in_collection"];
-      const now = s.item.metadata && s.item.metadata["collection.in_collection"];
-      if (now === "true" && was !== "true" && w.queued.has(s.item.uri)) {
-        w.queued.get(s.item.uri).good = true;
-        (w.cur.artists || []).forEach((a) => w.likedArtists.set(a.uri, (w.likedArtists.get(a.uri) || 0) + 2));
+      if (!w.on || !s || !prev || !s.item || !prev.item || s.item.uri !== prev.item.uri || !w.queued.has(s.item.uri)) return;
+      const was = prev.item.metadata && prev.item.metadata["collection.in_collection"], now = s.item.metadata && s.item.metadata["collection.in_collection"];
+      if (now === "true" && was !== "true") {
+        const f = fb();
+        (s.item.artists || []).forEach((a) => (f.a[a.uri] = Math.min(6, (f.a[a.uri] || 0) + 1.5)));
+        f.t[s.item.uri] = (f.t[s.item.uri] || 0) + 2;
+        saveFb(f); profileAt = 0;
       }
     });
 
-    // ---------- Кнопка в верхней панели ----------
+    // ---------- Внешний вид ----------
     ctx.css(`
-.raf-wave-topbtn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; margin: 0 4px 0 4px; border: 0; border-radius: 999px;
-  background: rgba(255,255,255,.07); color: #fff; font: 700 14px var(--raf-font); cursor: pointer; -webkit-app-region: no-drag; transition: transform .15s, background-color .15s, box-shadow .2s; white-space: nowrap; }
-.raf-wave-topbtn:hover { background: rgba(255,255,255,.12); transform: scale(1.03); }
-.raf-wave-topbtn .raf-icon { color: var(--raf-accent, #a78bfa); }
-.raf-wave-topbtn.is-on { background: linear-gradient(120deg, var(--raf-accent, #a78bfa), rgba(var(--raf-accent-rgb,167,139,250), .55)); color: var(--raf-on-accent, #000);
-  box-shadow: 0 0 18px rgba(var(--raf-accent-rgb,167,139,250), .45); }
-.raf-wave-topbtn.is-on .raf-icon { color: inherit; animation: raf-wave-float 2.4s ease-in-out infinite; }
-.raf-wave-topbtn.is-busy { opacity: .7; }
-@keyframes raf-wave-float { 50% { transform: translateY(-2px); } }
-@media (max-width: 1050px) { .raf-wave-topbtn span { display: none; } .raf-wave-topbtn { padding: 0; width: 40px; justify-content: center; } }
-.raf-wave-pop { width: 300px; display: grid; gap: 12px; }
-.raf-wave-pop h4 { margin: 0; font: 800 18px var(--raf-font); }
-.raf-wave-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.raf-wave-chips .raf-btn { padding: 5px 11px; font-size: 12px; }
-.raf-wave-chips .raf-btn.is-active { background: var(--raf-accent, #a78bfa); color: var(--raf-on-accent, #000); }
-.raf-wave-lbl { font: 700 11px var(--raf-font); letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.5); }
-.raf-wave-now { font: 500 12px/1.4 var(--raf-font); color: rgba(255,255,255,.65); }
-`);
-    const btnLabel = h("span", null, "Моя волна");
-    const btn = h("button", { class: "raf-wave-topbtn", "aria-label": "Моя волна", title: "Моя волна (Ctrl+Shift+W). Правый клик — настройки" }, icon("wave", 20), btnLabel);
-    btn.addEventListener("click", () => toggle());
-    btn.addEventListener("contextmenu", (e) => { e.preventDefault(); openPop(); });
-    const paintBtn = () => {
-      btn.classList.toggle("is-on", w.on);
-      btn.classList.toggle("is-busy", w.busy);
-      btnLabel.textContent = w.busy ? "Подбираю…" : "Моя волна";
-    };
-    listeners.add(paintBtn);
-    paintBtn();
-    const mount = () => {
-      if (!ctx.get("button")) return btn.remove();
-      const avatar = document.querySelector('[data-testid="user-widget-link"]');
-      if (!avatar) return;
-      let item = avatar;
-      while (item.parentElement && item.parentElement.children.length < 2 && item.parentElement !== document.body) item = item.parentElement;
-      const anchor = item.parentElement && item.parentElement.querySelector(":scope > .raf-cm-topbtn") || item;
-      if (anchor.previousElementSibling !== btn) anchor.before(btn);
-    };
-    ctx.watch('[data-testid="user-widget-link"]', mount);
-    ctx.onSetting("button", mount);
-    ctx.onStop(() => { stop(); btn.remove(); });
+.raf-wv-tile { display: flex; align-items: center; gap: 12px; margin: 4px 8px 6px; padding: 8px; border-radius: 8px; cursor: pointer; position: relative; transition: background-color .15s; }
+.raf-wv-tile:hover { background: rgba(255,255,255,.07); }
+.raf-wv-art { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 6px; display: grid; place-items: center; color: #fff; position: relative; overflow: hidden;
+  background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.35), transparent 45%), linear-gradient(135deg, var(--raf-accent, #a78bfa), #3b1d6e 70%, #0d0b18); }
+.raf-wv-art::after { content: ""; position: absolute; inset: -40%; background: conic-gradient(from 0deg, transparent, rgba(255,255,255,.22), transparent 40%); opacity: 0; }
+.raf-wv-tile.is-on .raf-wv-art::after { opacity: 1; animation: raf-wv-spin 4s linear infinite; }
+.raf-wv-art .raf-icon { position: relative; z-index: 1; filter: drop-shadow(0 1px 4px rgba(0,0,0,.4)); }
+.raf-wv-text { min-width: 0; display: grid; gap: 2px; padding-right: 40px; }
+.raf-wv-title { font: 700 15px var(--raf-font); color: #fff; }
+.raf-wv-tile.is-on .raf-wv-title { color: var(--raf-accent, #a78bfa); }
+.raf-wv-sub { font: 500 13px var(--raf-font); color: rgba(255,255,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raf-wv-play { position: absolute; right: 10px; width: 32px; height: 32px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--raf-accent, #a78bfa); color: var(--raf-on-accent, #000); opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; }
+.raf-wv-tile:hover .raf-wv-play, .raf-wv-tile.is-on .raf-wv-play { opacity: 1; transform: none; }
+.raf-wv-play svg { fill: currentColor; }
+.raf-wv-tile.is-narrow { justify-content: center; margin: 4px 0 6px; padding: 8px 0; }
+.raf-wv-tile.is-narrow .raf-wv-text, .raf-wv-tile.is-narrow .raf-wv-play { display: none; }
+@keyframes raf-wv-spin { to { transform: rotate(1turn); } }
 
-    // Настройки волны: поповер у кнопки и панель в маркете
-    const chips = (key, list, after) => h("div", { class: "raf-wave-chips" }, list.map(([v, label]) => {
-      const b = ui.button(label, () => { ctx.set(key, v); b.parentElement.querySelectorAll(".raf-btn").forEach((x) => x.classList.toggle("is-active", x === b)); after && after(); });
-      if (ctx.get(key) === v) b.classList.add("is-active");
-      return b;
-    }));
-    const refresh = () => {
-      // Новый характер или настроение — следующая порция уже по-новому; очередь не трогаем
-      if (w.on) R.toast("Волна подстроится со следующих треков", { ms: 1600 });
+.raf-wv-modal { position: fixed; inset: 0; z-index: 9990; display: grid; place-items: center; background: rgba(0,0,0,.55); backdrop-filter: blur(6px); opacity: 0; transition: opacity .2s; }
+.raf-wv-modal.raf-in { opacity: 1; }
+.raf-wv-card { width: min(620px, 94vw); max-height: 90vh; overflow-y: auto; border-radius: 20px; background: #121019; border: 1px solid rgba(255,255,255,.08);
+  box-shadow: 0 30px 80px rgba(0,0,0,.6); transform: translateY(12px) scale(.98); transition: transform .25s var(--raf-ease); }
+.raf-wv-modal.raf-in .raf-wv-card { transform: none; }
+.raf-wv-card::-webkit-scrollbar { width: 6px; } .raf-wv-card::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 6px; }
+.raf-wv-hero { position: relative; height: 220px; display: grid; place-items: center; overflow: hidden; border-radius: 20px 20px 0 0;
+  background: radial-gradient(120% 90% at 50% 110%, rgba(var(--raf-accent-rgb,167,139,250), .35), transparent 60%), #0e0c15; }
+.raf-wv-blob { position: absolute; width: 260px; height: 260px; border-radius: 50%; filter: blur(38px); opacity: .75; mix-blend-mode: screen; animation: raf-wv-blob 14s ease-in-out infinite; animation-play-state: paused; }
+.raf-wv-blob.b1 { background: var(--raf-accent, #a78bfa); left: 14%; top: 10%; }
+.raf-wv-blob.b2 { background: #ff5fa2; right: 12%; top: 30%; animation-delay: -5s; width: 200px; height: 200px; }
+.raf-wv-blob.b3 { background: #3fb5ff; left: 38%; bottom: -30%; animation-delay: -9s; }
+.raf-wv-modal.is-on .raf-wv-blob { animation-play-state: running; }
+@keyframes raf-wv-blob { 0%,100% { transform: translate(0,0) scale(1); } 33% { transform: translate(40px,-20px) scale(1.15); } 66% { transform: translate(-30px,25px) scale(.9); } }
+.raf-wv-big { position: relative; z-index: 1; width: 76px; height: 76px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: #fff; color: #000; box-shadow: 0 10px 40px rgba(0,0,0,.45); transition: transform .15s; }
+.raf-wv-big:hover { transform: scale(1.06); }
+.raf-wv-big svg { fill: currentColor; }
+.raf-wv-close { position: absolute; z-index: 2; top: 12px; right: 12px; }
+.raf-wv-head { padding: 18px 26px 4px; display: grid; gap: 4px; }
+.raf-wv-head h2 { margin: 0; font: 800 26px var(--raf-font); color: #fff; }
+.raf-wv-now { font: 500 13px var(--raf-font); color: rgba(255,255,255,.6); }
+.raf-wv-body { padding: 4px 26px 24px; display: grid; gap: 16px; }
+.raf-wv-lbl { font: 700 11px var(--raf-font); letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.45); margin-bottom: 8px; }
+.raf-wv-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.raf-wv-seg button { border: 0; border-radius: 9px; padding: 9px 6px; background: transparent; color: rgba(255,255,255,.7); font: 600 13px var(--raf-font); cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color .15s, color .15s; }
+.raf-wv-seg button:hover { color: #fff; }
+.raf-wv-seg button.is-active { background: rgba(255,255,255,.12); color: #fff; }
+.raf-wv-seg button:disabled { opacity: .35; cursor: default; }
+.raf-wv-seed { margin-top: 8px; font: 500 12px var(--raf-font); color: rgba(255,255,255,.55); }
+.raf-wv-seed .raf-select { margin-left: 6px; max-width: 70%; }
+.raf-wv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.raf-wv-chip { border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 7px 14px; background: transparent; color: rgba(255,255,255,.8); font: 600 13px var(--raf-font); cursor: pointer;
+  transition: background-color .15s, color .15s, border-color .15s; }
+.raf-wv-chip:hover { border-color: rgba(255,255,255,.35); color: #fff; }
+.raf-wv-chip.is-active { background: var(--raf-accent, #a78bfa); border-color: transparent; color: var(--raf-on-accent, #000); }
+.raf-wv-mix { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; font: 600 12px var(--raf-font); color: rgba(255,255,255,.6); }
+.raf-wv-mix .raf-slider-row { min-width: 0; }
+.raf-wv-foot { font: 500 12px/1.5 var(--raf-font); color: rgba(255,255,255,.5); border-top: 1px solid rgba(255,255,255,.06); padding-top: 14px; }
+.raf-wv-foot b { color: rgba(255,255,255,.8); font-weight: 600; }
+`);
+    const PLAY = '<svg viewBox="0 0 24 24" width="SZ" height="SZ"><path d="M8 5.5v13l11-6.5z"/></svg>';
+    const PAUSE = '<svg viewBox="0 0 24 24" width="SZ" height="SZ"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+    const glyph = (el, size) => { el.innerHTML = (w.on ? PAUSE : PLAY).replace(/SZ/g, size); };
+
+    // Плитка над списком плейлистов
+    const tileSub = h("div", { class: "raf-wv-sub" });
+    const tilePlay = h("button", { class: "raf-wv-play", "aria-label": "Запустить или остановить волну", onClick: (e) => { e.stopPropagation(); toggle(); } });
+    const tile = h("div", { class: "raf-wv-tile", role: "button", tabindex: "0", title: "Моя волна (Ctrl+Shift+W)", onClick: () => openPanel() },
+      h("div", { class: "raf-wv-art" }, icon("wave", 24)),
+      h("div", { class: "raf-wv-text" }, h("div", { class: "raf-wv-title" }, "Моя волна"), tileSub),
+      tilePlay);
+    tile.addEventListener("keydown", (e) => { if (e.key === "Enter") openPanel(); });
+    const paintTile = () => {
+      tile.classList.toggle("is-on", w.on);
+      tileSub.textContent = w.busy ? "Подбираю…" : w.on ? "Играет · " + w.label : "Музыка под ваш вкус";
+      glyph(tilePlay, 16);
     };
-    const settingsView = () => {
-      const now = h("div", { class: "raf-wave-now" });
-      const playLbl = h("span");
-      const playBtn = ui.button(playLbl, () => toggle(), { kind: "primary", iconName: "wave" });
+    listeners.add(paintTile);
+    paintTile();
+    let ro = null;
+    const mountTile = () => {
+      const grid = document.querySelector('#Desktop_LeftSidebar_Id [role="grid"]');
+      if (!grid || !grid.parentElement) return;
+      const anchor = grid.parentElement;
+      if (anchor.previousElementSibling !== tile) anchor.before(tile);
+      const side = document.getElementById("Desktop_LeftSidebar_Id");
+      if (side && (!ro || ro._el !== side)) {
+        if (ro) ro.disconnect();
+        ro = new ResizeObserver(() => tile.classList.toggle("is-narrow", side.getBoundingClientRect().width < 140));
+        ro._el = side; ro.observe(side);
+      }
+    };
+    ctx.watch('#Desktop_LeftSidebar_Id [role="grid"]', mountTile);
+    ctx.onStop(() => { stop(); tile.remove(); if (ro) ro.disconnect(); closePanel(); });
+
+    // Панель волны
+    let modal = null;
+    const closePanel = () => { if (!modal) return; const m = modal; modal = null; m.classList.remove("raf-in"); setTimeout(() => m.remove(), 200); };
+    const openPanel = () => { if (modal) return; modal = h("div", { class: "raf-wv-modal", onClick: (e) => { if (e.target === modal) closePanel(); } }, panelCard(true)); document.body.append(modal); requestAnimationFrame(() => modal && modal.classList.add("raf-in")); };
+    ctx.listen(window, "keydown", (e) => { if (modal && e.key === "Escape") { e.stopPropagation(); closePanel(); } }, true);
+
+    const panelCard = (inModal) => {
+      const c = cfg(), it = player.item();
+      const big = h("button", { class: "raf-wv-big", "aria-label": "Запустить или остановить волну", onClick: () => toggle() });
+      const now = h("div", { class: "raf-wv-now" });
+      const card = h("div", { class: "raf-wv-card" });
       const paint = () => {
-        playLbl.textContent = w.busy ? "Подбираю…" : w.on ? "Остановить волну" : "Запустить волну";
-        now.textContent = w.on ? `Сыграно в волне: ${w.count}. ${w.likedArtists.size ? "Учитываю, что вы дослушиваете." : "Пропускайте лишнее — волна поймёт."}` : "Подберёт музыку по вашим лайкам и истории.";
+        glyph(big, 34);
+        if (modal) modal.classList.toggle("is-on", w.on && !(player.state && player.state.isPaused));
+        now.textContent = w.busy ? "Подбираю треки…" : w.on ? `Играет: ${w.label}. Сыграно ${w.count}.` : `Сейчас настроено: ${label()}`;
       };
       listeners.add(paint);
-      paint();
-      const mo = new MutationObserver(() => { if (!root.isConnected) { listeners.delete(paint); mo.disconnect(); } });
-      const root = h("div", { class: "raf-wave-pop" },
-        h("h4", null, "Моя волна"), now, playBtn,
-        h("div", { class: "raf-wave-lbl" }, "Характер"), chips("mode", WAVE_MODES, refresh),
-        h("div", { class: "raf-wave-lbl" }, "Настроение"), chips("mood", WAVE_MOODS, refresh),
-);
+      const mo = new MutationObserver(() => { if (!card.isConnected) { listeners.delete(paint); mo.disconnect(); } });
       setTimeout(() => mo.observe(document.body, { childList: true, subtree: true }), 0);
-      return root;
-    };
-    const openPop = () => { const p = ui.popover(btn, settingsView(), { placement: "bottom" }); p.classList.add("raf-wave-wrap"); };
-    this.panel = () => settingsView();
 
-    ctx.hotkey("ctrl+shift+w", () => toggle(), "Моя волна");
-    R.wave = { start, stop, toggle, state: w };
+      // Основа
+      const seed = h("div", { class: "raf-wv-seed" });
+      const seg = h("div", { class: "raf-wv-seg" }, WAVE_BASES.map(([id, lbl]) => {
+        const b = h("button", { class: c.base === id ? "is-active" : "", onClick: () => { ctx.set("base", id); seg.querySelectorAll("button").forEach((x) => x.classList.toggle("is-active", x === b)); paintSeed(); changed(); } }, lbl);
+        if ((id === "track" || id === "artist") && !it) b.disabled = true;
+        return b;
+      }));
+      const paintSeed = () => {
+        const cc = cfg(), item = player.item();
+        seed.replaceChildren();
+        if (cc.base === "my") seed.textContent = "Ваши частые треки и похожее на них";
+        else if (cc.base === "track") seed.textContent = item ? `От трека «${item.name}» — ${player.artists(item)}` : "Включите трек";
+        else if (cc.base === "artist") seed.textContent = item ? `Исполнитель: ${(item.artists && item.artists[0] && item.artists[0].name) || ""}` : "Включите трек";
+        else {
+          seed.append("Плейлист:");
+          const sel = h("select", { class: "raf-select" }, h("option", { value: "" }, "загружаю…"));
+          seed.append(sel);
+          (async () => {
+            let items = [];
+            try { const r = await R.svc("RootlistAPI").getContents({ flatten: true }); items = (r.items || []).filter((x) => x.type === "playlist" && x.uri); } catch (e) { warn("волна: плейлисты", e); }
+            sel.replaceChildren(h("option", { value: "" }, "выберите"), ...items.map((x) => h("option", { value: x.uri }, x.name)));
+            if (cc.playlist) sel.value = cc.playlist.uri;
+          })();
+          sel.addEventListener("change", () => { const o = sel.selectedOptions[0]; ctx.set("playlist", sel.value ? { uri: sel.value, name: o.textContent } : null); changed(); });
+        }
+      };
+      paintSeed();
+
+      const chipRow = (ids, key, get) => {
+        const row = h("div", { class: "raf-wv-chips" });
+        for (const id of ids) {
+          const b = h("button", { class: "raf-wv-chip" + (cfg()[key] === id ? " is-active" : ""), onClick: () => {
+            const v = cfg()[key] === id && id !== "any" ? "any" : id;
+            ctx.set(key, v);
+            card.querySelectorAll(`.raf-wv-chip[data-key="${key}"]`).forEach((x) => x.classList.toggle("is-active", x.dataset.id === v));
+            changed();
+          } }, get(id));
+          b.dataset.key = key;
+          b.dataset.id = id;
+          row.append(b);
+        }
+        return row;
+      };
+
+      const mix = ui.slider({ min: 30, max: 90, step: 5, value: c.fam, format: (v) => v + "% знакомого", onChange: (v) => { ctx.set("fam", v); changed(); } });
+
+      const foot = h("div", { class: "raf-wv-foot" }, "Собираю ваш профиль…");
+      buildProfile().then((P) => {
+        const names = (list) => list.map((a) => P.aName.get(a)).filter(Boolean).slice(0, 4).join(", ");
+        const ad = Math.round((fb().adapt || 0) * 100);
+        foot.replaceChildren(
+          "Чаще всего слушаете: ", h("b", null, names(P.topArtists) || "пока мало данных"),
+          P.rising.length ? h("span", null, ". Стали слушать чаще: ", h("b", null, names(P.rising))) : "",
+          ". Волна учится на пропусках и лайках" + (ad ? `: сейчас знакомого ${ad > 0 ? "+" : ""}${ad}% к настройке` : "") + ".");
+      }).catch(() => { foot.textContent = "Волна учится на пропусках и лайках."; });
+
+      card.append(
+        h("div", { class: "raf-wv-hero" }, h("div", { class: "raf-wv-blob b1" }), h("div", { class: "raf-wv-blob b2" }), h("div", { class: "raf-wv-blob b3" }), big,
+          inModal ? h("button", { class: "raf-iconbtn raf-wv-close", "aria-label": "Закрыть", onClick: closePanel }, icon("close", 20)) : null),
+        h("div", { class: "raf-wv-head" }, h("h2", null, "Моя волна"), now),
+        h("div", { class: "raf-wv-body" },
+          h("div", null, h("div", { class: "raf-wv-lbl" }, "Основа"), seg, seed),
+          h("div", null, h("div", { class: "raf-wv-lbl" }, "Настроение"), chipRow(WAVE_MOODS, "vibe", (id) => WAVE_VIBES[id].label)),
+          h("div", null, h("div", { class: "raf-wv-lbl" }, "Занятие"), chipRow(WAVE_ACTS, "vibe", (id) => WAVE_VIBES[id].label)),
+          h("div", null, h("div", { class: "raf-wv-lbl" }, "Жанр"), chipRow(WAVE_GENRES.map((g) => g[0]), "genre", (id) => WAVE_GENRES.find((g) => g[0] === id)[1])),
+          h("div", null, h("div", { class: "raf-wv-lbl" }, "Знакомое и новое"), h("div", { class: "raf-wv-mix" }, "Знакомое", mix, "Новое")),
+          foot));
+      paint();
+      return card;
+    };
+    // В маркете — кнопка, открывающая ту же панель
+    this.panel = () => h("div", { class: "raf-row" }, ui.button("Открыть «Мою волну»", () => { hub.close(); openPanel(); }, { kind: "primary", iconName: "wave" }));
+    ctx.on(player, "playpause", () => notify());
+
+    ctx.hotkey("ctrl+shift+w", () => (modal ? closePanel() : openPanel()), "Моя волна");
+    R.wave = { start, stop, toggle, open: openPanel, state: w };
 
     if (DEV) R.devTests.wave = async () => {
       const res = {};
-      const tryIt = async (name, f) => { try { res[name] = await f(); } catch (e) { res[name] = "ERR " + e.message; } };
-      await tryIt("liked", async () => (await liked()).length);
-      await tryIt("top", async () => (await top()).length);
-      const seed = (await liked())[0];
-      await tryIt("radio", async () => seed ? (await radio(seed.uri)).length : "нет затравки");
-      await tryIt("features", async () => { const f = await features((await liked()).slice(0, 5)); return f ? [f.size, JSON.stringify([...f.values()][0] || null).slice(0, 160)] : "нет"; });
-      await tryIt("likedSample", async () => JSON.stringify((await liked())[0]).slice(0, 200));
-      await tryIt("batch", async () => (await nextBatch(10)).map((t) => t.name).slice(0, 4));
-      res.clearQueue = typeof player.api.clearQueue;
-      res.addToQueue = typeof player.api.addToQueue;
-      res.button = !!btn.isConnected;
+      const tryIt = async (name, f) => { try { res[name] = await f(); } catch (e) { res[name] = "ERR " + (e && e.message); } };
+      await tryIt("profile", async () => { profileAt = 0; const P = await buildProfile(); return { top: P.topTracks.length, artists: P.topArtists.slice(0, 5).map((a) => P.aName.get(a)), rising: P.rising.map((a) => P.aName.get(a)), taste: P.taste && P.taste.map((x) => x.toFixed(2)).join(","), ru: P.ru }; });
+      const saved = { base: ctx.get("base"), vibe: ctx.get("vibe"), genre: ctx.get("genre") };
+      const show = (b) => b.map((t) => `${t._fam ? "★" : "+"} ${t.artists.map((a) => a.name).join(", ")} — ${t.name}`);
+      await tryIt("my", async () => { ctx.set("base", "my"); ctx.set("vibe", "any"); ctx.set("genre", "any"); return show(await nextBatch(10)); });
+      await tryIt("sad", async () => { ctx.set("vibe", "sad"); return show(await nextBatch(10)); });
+      await tryIt("workoutRap", async () => { ctx.set("vibe", "workout"); ctx.set("genre", "rap"); return show(await nextBatch(10)); });
+      await tryIt("artist", async () => { ctx.set("base", "artist"); ctx.set("vibe", "any"); ctx.set("genre", "any"); return show(await nextBatch(8)); });
+      await tryIt("playlists", async () => { const r = await R.svc("RootlistAPI").getContents({ flatten: true }); return (r.items || []).filter((x) => x.type === "playlist").length; });
+      for (const k in saved) ctx.set(k, saved[k]);
+      await sleep(300);
+      const r = tile.getBoundingClientRect();
+      res.tile = { mounted: tile.isConnected, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), narrow: tile.classList.contains("is-narrow") };
+      openPanel(); await sleep(400);
+      const cr = modal && modal.querySelector(".raf-wv-card").getBoundingClientRect();
+      res.panel = cr ? { w: Math.round(cr.width), h: Math.round(cr.height), chips: modal.querySelectorAll(".raf-wv-chip").length } : null;
+      closePanel();
       return res;
     };
   },
