@@ -46,19 +46,9 @@ brand.place = () => {
   el.style.top = y + "px";
   el.style.left = left + "px";
   const fits = () => isFree(left, left + el.getBoundingClientRect().width + 6, y);
-  // В узком окне Spotify сдвигает «Главную» и поиск влево: тогда вместо надписи значок
-  if (!fits()) {
-    el.classList.add("is-compact");
-    if (!fits()) {
-      // Даже значок не влезает после стрелок: ставим его в промежуток перед стрелкой «назад»
-      const back = document.querySelector('[data-testid="top-bar-back-button"]');
-      const br = back && back.getBoundingClientRect();
-      const w = el.getBoundingClientRect().width;
-      const x = br && br.width ? Math.round(br.left - w - 10) : -1;
-      if (x > 0 && isFree(x - 4, x + w + 4, y)) el.style.left = x + "px";
-      else el.classList.add("is-hidden");
-    }
-  }
+  // Надпись не влезает после стрелок — логотип переезжает в правую группу кнопок
+  // (раньше сжимался в значок у меню «•••», и его было не видно)
+  if (!fits()) el.classList.add("is-hidden");
   el.classList.add("is-placed");
   brand.placeFallback(el.classList.contains("is-hidden"));
 };
@@ -118,3 +108,17 @@ brand.init = () => {
   watch('[data-testid="user-widget-link"]', () => { if (brand.el && brand.el.classList.contains("is-hidden")) brand.placeFallback(true); });
   settings.remove("brand:show");
 };
+
+if (DEV) {
+  R.devTests = R.devTests || {};
+  // Запасная кнопка: где встаёт и видна ли (окно может быть широким, поэтому включаем её принудительно)
+  R.devTests.brand = async () => {
+    const now = { w: innerWidth, hidden: brand.el.classList.contains("is-hidden"), alt: !!(brand.alt && brand.alt.isConnected) };
+    brand.placeFallback(true);
+    await sleep(100);
+    const r = brand.alt && brand.alt.getBoundingClientRect();
+    const forced = r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), next: brand.alt.nextElementSibling && (brand.alt.nextElementSibling.className || brand.alt.nextElementSibling.tagName), top: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === brand.alt || brand.alt.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) } : null;
+    brand.place();
+    return { now, forced };
+  };
+}

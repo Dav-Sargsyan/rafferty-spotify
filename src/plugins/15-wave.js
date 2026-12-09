@@ -2,7 +2,6 @@
 // Затравка — ваши любимые и недавние треки, из них Spotify строит радио, волна смешивает
 // несколько радио, убирает уже слышанное и корзину и подкладывает в очередь по 10 треков.
 // Волна учится на ходу: пропущенное в первые секунды — меньше такого, дослушанное и лайкнутое — больше.
-// Голос диджея (по желанию) — синтез речи Windows, звучит поверх приглушённой музыки.
 
 const WAVE_MODES = [
   ["mix", "Микс"],
@@ -24,12 +23,10 @@ plugins.define({
   category: "sound",
   icon: "wave",
   tags: ["dj", "радио", "рекомендации", "волна"],
-  description: "Бесконечный поток музыки под ваш вкус, как DJ в Spotify. Учится на ходу: пропуски и лайки меняют, что играет дальше. Характер (любимое, незнакомое, свежее), настроение и голос диджея между треками. Кнопка с волной сверху, Ctrl+Shift+W.",
+  description: "Бесконечный поток музыки под ваш вкус, как DJ в Spotify. Учится на ходу: пропуски и лайки меняют, что играет дальше. Характер (любимое, незнакомое, свежее) и настроение. Кнопка с волной сверху, Ctrl+Shift+W.",
   settings: [
     { key: "mode", type: "select", label: "Характер", default: "mix", options: WAVE_MODES.map(([value, label]) => ({ value, label })) },
     { key: "mood", type: "select", label: "Настроение", default: "any", options: WAVE_MOODS.map(([value, label]) => ({ value, label })) },
-    { key: "voice", type: "toggle", label: "Голос диджея", default: true, hint: "Объявляет треки между песнями, музыка в это время тише" },
-    { key: "voiceEvery", type: "slider", label: "Диджей говорит", min: 1, max: 8, step: 1, default: 3, format: (v) => (v === 1 ? "перед каждым треком" : `раз в ${v} трека`) },
     { key: "button", type: "toggle", label: "Кнопка в верхней панели", default: true },
   ],
 
@@ -214,7 +211,6 @@ plugins.define({
         const [first, ...rest] = batch;
         w.queued.set(first.uri, { t: first, good: false });
         await player.api.play({ uri: first.uri }, {}, {});
-        speakIntro(first, true);
         await enqueue(rest);
         R.toast("Моя волна запущена");
       } catch (e) {
@@ -226,7 +222,6 @@ plugins.define({
     const stop = (why) => {
       if (!w.on) return;
       w.on = false;
-      try { speechSynthesis.cancel(); } catch {}
       notify();
       if (why) R.toast(why, { ms: 1800 });
     };
@@ -254,8 +249,6 @@ plugins.define({
       w.curStart = Date.now();
       w.count++;
       notify();
-      const every = ctx.get("voiceEvery");
-      if (w.count > 1 && w.count % every === 0) speakIntro(w.cur, false);
       const left = [...w.queued.keys()].filter((u) => !w.played.has(u)).length;
       if (left < 4 && !w.busy) {
         w.busy = true;
@@ -273,40 +266,6 @@ plugins.define({
         (w.cur.artists || []).forEach((a) => w.likedArtists.set(a.uri, (w.likedArtists.get(a.uri) || 0) + 2));
       }
     });
-
-    // ---------- Голос диджея ----------
-    const pb = R.svc("PlaybackAPI");
-    const ruVoice = () => {
-      const v = speechSynthesis.getVoices();
-      return v.find((x) => /^ru/i.test(x.lang) && /natural|online/i.test(x.name)) || v.find((x) => /^ru/i.test(x.lang)) || null;
-    };
-    const PHRASES = [
-      (t, a) => `Дальше — ${a}, «${t}».`,
-      (t, a) => `А теперь ${a}. Трек «${t}».`,
-      (t, a) => `Это ${a}, «${t}». Погнали.`,
-      (t, a) => `Продолжаем волну. ${a} — «${t}».`,
-      (t, a) => `Специально для вас: ${a}, «${t}».`,
-    ];
-    let speaking = false;
-    const speakIntro = async (t, first) => {
-      if (!ctx.get("voice") || speaking || typeof speechSynthesis === "undefined") return;
-      const voice = ruVoice();
-      if (!voice) return;
-      const a = (t.artists || []).map((x) => x.name).slice(0, 2).join(" и ");
-      const text = first ? `Привет! Это ваша волна. Начинаем: ${a}, «${t.name}».` : PHRASES[(Math.random() * PHRASES.length) | 0](t.name, a);
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice; u.lang = voice.lang; u.rate = 1.05;
-      let vol = null;
-      try { const v = Number(await pb.getVolume()); if (Number.isFinite(v) && v > 0) vol = v; } catch {}
-      speaking = true;
-      const restore = () => { speaking = false; if (vol !== null) pb.setVolume(vol); };
-      u.onend = restore; u.onerror = restore;
-      if (vol !== null) pb.setVolume(vol * 0.3);
-      speechSynthesis.speak(u);
-      setTimeout(() => { if (speaking) { speechSynthesis.cancel(); restore(); } }, 12000);
-    };
-    // Голоса Windows подгружаются не сразу
-    try { speechSynthesis.getVoices(); } catch {}
 
     // ---------- Кнопка в верхней панели ----------
     ctx.css(`
@@ -377,7 +336,7 @@ plugins.define({
         h("h4", null, "Моя волна"), now, playBtn,
         h("div", { class: "raf-wave-lbl" }, "Характер"), chips("mode", WAVE_MODES, refresh),
         h("div", { class: "raf-wave-lbl" }, "Настроение"), chips("mood", WAVE_MOODS, refresh),
-        ui.settingRow(ctx, this.settings.find((s) => s.key === "voice")));
+);
       setTimeout(() => mo.observe(document.body, { childList: true, subtree: true }), 0);
       return root;
     };
@@ -397,7 +356,6 @@ plugins.define({
       await tryIt("features", async () => { const f = await features((await liked()).slice(0, 5)); return f ? [f.size, JSON.stringify([...f.values()][0] || null).slice(0, 160)] : "нет"; });
       await tryIt("likedSample", async () => JSON.stringify((await liked())[0]).slice(0, 200));
       await tryIt("batch", async () => (await nextBatch(10)).map((t) => t.name).slice(0, 4));
-      await tryIt("voices", async () => { const v = speechSynthesis.getVoices(); return { all: v.length, ru: v.filter((x) => /^ru/i.test(x.lang)).map((x) => x.name) }; });
       res.clearQueue = typeof player.api.clearQueue;
       res.addToQueue = typeof player.api.addToQueue;
       res.button = !!btn.isConnected;
