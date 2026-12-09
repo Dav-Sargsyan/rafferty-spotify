@@ -230,7 +230,7 @@ plugins.define({
           h("span", { class: "raf-wordmark raf-ly-mark" }, "rafferty"),
           els.source,
           h("span", { class: "raf-grow" }),
-          h("button", { class: "raf-iconbtn", "aria-label": "Настройки текстов", title: "Настройки", onClick: () => { lyrics.close(); hub.open("market"); } }, icon("gear", 18)),
+          h("button", { class: "raf-iconbtn", "aria-label": "Настройки текстов", title: "Настройки", onClick: () => toggleDrawer() }, icon("gear", 18)),
           h("button", { class: "raf-iconbtn", "aria-label": "Полный экран", title: "Полный экран (F)", onClick: toggleFullscreen }, icon("expand", 18)),
           h("button", { class: "raf-iconbtn", "aria-label": "Закрыть", title: "Закрыть (Esc)", onClick: () => lyrics.close() }, icon("close", 20))),
         h("div", { class: "raf-ly-body" },
@@ -331,6 +331,38 @@ plugins.define({
       // Заранее грузим текст следующего трека
       const next = player.state && player.state.nextItems && player.state.nextItems[0];
       if (next && next.uri && !player.isAd({ item: next })) getLyrics(next, Number(next.duration && next.duration.milliseconds) || 0);
+    };
+
+    // ---------- Панель настроек прямо в окне текстов ----------
+    // Все изменения применяются сразу: каждая настройка уже подписана через ctx.onSetting
+    const GROUPS = [
+      ["Текст", ["fontSize", "font", "weight", "upper", "align"]],
+      ["Строки", ["lineHeight", "gap", "activeColor", "dim", "glow", "fill", "blurFar"]],
+      ["Обложка и управление", ["showInfo", "side", "coverSize", "progress", "volume"]],
+      ["Фон", ["background", "bgBlur", "shade"]],
+      ["Синхронизация", ["offset", "replaceNative"]],
+    ];
+    const buildDrawer = () => {
+      const defs = new Map((plugins.get("lyrics").def.settings || []).map((x) => [x.key, x]));
+      const body = h("div", { class: "raf-ly-drawer-body" },
+        GROUPS.map(([title, keys]) => h("section", { class: "raf-ly-drawer-sec" }, h("h3", null, title),
+          keys.filter((k) => defs.has(k)).map((k) => ui.settingRow(ctx, defs.get(k))))),
+        h("div", { class: "raf-row", style: { margin: "8px 0 24px" } },
+          ui.button("Сбросить оформление", () => {
+            for (const [, keys] of GROUPS) for (const k of keys) if (k !== "replaceNative" && k !== "offset") ctx.set(k, defs.get(k).default);
+            els.drawer.replaceWith((els.drawer = buildDrawer()));
+            R.toast("Оформление текстов сброшено");
+          })));
+      return h("aside", { class: "raf-ly-drawer", "aria-label": "Настройки текстов" },
+        h("header", { class: "raf-ly-drawer-head" }, h("b", null, "Настройки текстов"),
+          h("button", { class: "raf-iconbtn", "aria-label": "Закрыть настройки", onClick: () => toggleDrawer(false) }, icon("close", 18))),
+        body);
+    };
+    const toggleDrawer = (force) => {
+      if (!root) return;
+      const on = force === undefined ? !root.classList.contains("drawer-open") : force;
+      if (on && !els.drawer) root.append((els.drawer = buildDrawer()));
+      root.classList.toggle("drawer-open", on);
     };
 
     // ---------- Волна ----------
@@ -510,6 +542,7 @@ plugins.define({
       if (!root) return;
       const el = root;
       root = null;
+      els.drawer = null;
       data = null;
       clearTimeout(timer);
       clearInterval(clockTimer);
@@ -526,7 +559,8 @@ plugins.define({
     ctx.listen(window, "keydown", (e) => {
       if (!root || e.ctrlKey || e.altKey) return;
       if (e.target && /^(input|textarea)$/i.test(e.target.tagName)) return;
-      if (e.key === "Escape") { e.stopPropagation(); lyrics.close(); }
+      if (e.target && e.target.closest && e.target.closest(".raf-ly-drawer") && e.key !== "Escape") return;
+      if (e.key === "Escape") { e.stopPropagation(); if (root.classList.contains("drawer-open")) toggleDrawer(false); else lyrics.close(); }
       else if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); player.toggle(); }
       else if (e.key === "f" || e.key === "а") toggleFullscreen();
     }, true);
@@ -567,6 +601,7 @@ plugins.define({
           accent: root ? root.style.getPropertyValue("--ly-accent") : null,
           spotifyBlocked: spotifyLyricsBlocked,
           errors: lyricsErrors.slice(-5),
+          drawer: root ? (() => { toggleDrawer(true); const n = els.drawer ? els.drawer.querySelectorAll(".raf-setting").length : 0; const vis = els.drawer && getComputedStyle(els.drawer).pointerEvents; toggleDrawer(false); return { rows: n, pointer: vis }; })() : null,
           wave: root ? { shown: els.progress.classList.contains("has-wave"), bins: wave && wave.bins.length, error: R.lyricsWaveError || null, w: els.progress.clientWidth } : null,
         };
         lyrics.close();

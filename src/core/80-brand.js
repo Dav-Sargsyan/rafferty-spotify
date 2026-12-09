@@ -60,6 +60,24 @@ brand.place = () => {
     }
   }
   el.classList.add("is-placed");
+  brand.placeFallback(el.classList.contains("is-hidden"));
+};
+
+// Слева места нет (узкое окно, полный экран на 1440 и т.п.): логотип переезжает
+// в правую группу кнопок верхней панели, рядом с «Моей волной» и аватаркой
+brand.placeFallback = (need) => {
+  if (!need) { if (brand.alt) brand.alt.remove(); return; }
+  if (!brand.alt) {
+    brand.alt = h("button", { class: "raf-brand-alt", "aria-label": "Открыть Rafferty", title: "Rafferty (Ctrl+Shift+K)", onClick: () => hub.toggle() }, icon("logo", 20));
+  }
+  brand.alt.classList.toggle("has-error", brand.el.classList.contains("has-error"));
+  const avatar = document.querySelector('[data-testid="user-widget-link"]');
+  if (!avatar) return;
+  let item = avatar;
+  while (item.parentElement && item.parentElement.children.length < 2 && item.parentElement !== document.body) item = item.parentElement;
+  const row = item.parentElement;
+  const first = row && (row.querySelector(":scope > .raf-wave-topbtn") || row.querySelector(":scope > .raf-cm-topbtn")) || item;
+  if (first.previousElementSibling !== brand.alt) first.before(brand.alt);
 };
 
 brand.updateHealth = () => {
@@ -96,5 +114,7 @@ brand.init = () => {
   window.addEventListener("resize", replace, { passive: true });
   watch('[data-testid="top-bar-forward-button"], [data-testid="topbar"]', replace, { once: true });
   plugins.on("change", brand.updateHealth);
+  // React может пересоздать правую группу: возвращаем запасную кнопку, если она нужна
+  watch('[data-testid="user-widget-link"]', () => { if (brand.el && brand.el.classList.contains("is-hidden")) brand.placeFallback(true); });
   settings.remove("brand:show");
 };

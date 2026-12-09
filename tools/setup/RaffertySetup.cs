@@ -197,7 +197,11 @@ namespace Rafferty.Setup
                 p.Start();
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
-                p.WaitForExit();
+                // WaitForExit() без таймаута ждёт ещё и закрытия вывода. Аудиомодуль, которого
+                // запускает скрипт, наследует этот вывод и живёт дальше, так что ждём только сам процесс.
+                while (!p.WaitForExit(250)) { }
+                Thread.Sleep(150);   // дочитать последние строки
+                try { p.CancelOutputRead(); p.CancelErrorRead(); } catch { }
                 return p.ExitCode;
             }
         }

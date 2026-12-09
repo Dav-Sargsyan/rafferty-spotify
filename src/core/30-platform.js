@@ -71,3 +71,12 @@ R.spotifyFetch = async (url, opts = {}) => {
   );
   return fetch(url, Object.assign({}, opts, { headers }));
 };
+
+// Переход внутри Spotify: spotify:playlist:ID → /playlist/ID
+R.navigate = (uri) => {
+  try {
+    const parts = String(uri).split(":");
+    const path = uri.startsWith("/") ? uri : "/" + parts.slice(1).join("/");
+    R.platform.getHistory().push(path);
+  } catch (e) { warn("navigate:", e); }
+};

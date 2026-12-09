@@ -49,6 +49,8 @@ hub.render = () => {
   const nav = [
     ["market", "Маркет", "puzzle"],
     ["themes", "Темы", "palette"],
+    ["sound", "Эквалайзер", "volume"],
+    ["import", "Перенос", "import"],
     ["stats", "Статистика", "chart"],
     ["settings", "Настройки", "gear"],
     ["status", "Состояние", "pulse"],
@@ -58,7 +60,7 @@ hub.render = () => {
     h("nav", { class: "raf-hub-nav" }, nav.map(([id, label, ic]) =>
       h("button", { class: "raf-hub-navbtn" + (hub.tab === id ? " is-active" : ""), onClick: () => { hub.tab = id; hub.render(); } }, icon(ic, 18), label))),
     h("div", { class: "raf-hub-foot" }, `Spotify ${(R.platform && R.platform.version) || "?"}`));
-  const page = { market: pageMarket, themes: pageThemes, stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
+  const page = { market: pageMarket, themes: pageThemes, sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), import: () => pluginPage("import", "Плагин «Перенос плейлистов» выключен.", "Включить перенос", "import"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
   const title = nav.find((n) => n[0] === hub.tab)[1];
   const main = h("main", { class: "raf-hub-main" },
     h("header", { class: "raf-hub-head" }, h("h1", null, title), h("button", { class: "raf-iconbtn", "aria-label": "Закрыть", onClick: hub.close }, icon("close", 20))),
@@ -66,18 +68,19 @@ hub.render = () => {
   hub.win.replaceChildren(side, main);
 };
 
-// ---------- Статистика: панель плагина stats на своей вкладке ----------
-function pageStats() {
-  const p = plugins.get("stats");
+// ---------- Вкладка с панелью плагина (статистика, эквалайзер) ----------
+function pluginPage(id, offText, btnText, ic) {
+  const p = plugins.get(id);
   if (p && p.status === "running" && p.def.panel) {
     try { return h("div", { class: "raf-page" }, p.def.panel(p.ctx)); }
-    catch (e) { return h("div", { class: "raf-page" }, h("div", { class: "raf-setting-hint" }, "Статистика не загрузилась: " + e.message)); }
+    catch (e) { return h("div", { class: "raf-page" }, h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message)); }
   }
   return h("div", { class: "raf-page" }, h("section", { class: "raf-section" },
-    h("div", { class: "raf-setting-hint" }, "Плагин «Статистика» выключен. Он считает прослушивания только у вас на компьютере."),
+    h("div", { class: "raf-setting-hint" }, offText),
     h("div", { class: "raf-row", style: { marginTop: "12px" } },
-      ui.button("Включить статистику", async () => { await plugins.setEnabled("stats", true); hub.render(); }, { kind: "primary", iconName: "chart" }))));
+      ui.button(btnText, async () => { await plugins.setEnabled(id, true); hub.render(); }, { kind: "primary", iconName: ic }))));
 }
+const pageStats = () => pluginPage("stats", "Плагин «Статистика» выключен. Он считает прослушивания только у вас на компьютере.", "Включить статистику", "chart");
 
 const statusText = (p) =>
   p.status === "running" ? `Работает · ${p.cpuMs ?? 0} мс` : p.status === "error" ? `Ошибка: ${p.error}` : "Выключен";

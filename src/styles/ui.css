@@ -299,3 +299,11 @@
   .raf-boost-chip { min-width: 0 !important; padding: 0 5px !important; margin-right: 2px !important; font-size: 10px !important; }
 }
 @media (max-width: 860px) { .raf-boost-chip:not(.is-on):not(.is-off-line) { display: none !important; } }
+
+/* Запасная кнопка Rafferty справа в верхней панели (когда слева нет места) */
+.raf-brand-alt { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; margin: 0 4px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07); color: var(--raf-accent, #a78bfa); cursor: pointer; -webkit-app-region: no-drag;
+  filter: drop-shadow(0 0 8px rgba(var(--raf-accent-rgb, 167, 139, 250), 0.45)); transition: transform 0.15s, background-color 0.15s; }
+.raf-brand-alt svg { fill: currentColor; }
+.raf-brand-alt:hover { background: rgba(255, 255, 255, 0.12); transform: scale(1.05); }
+.raf-brand-alt.has-error { color: #ff5470; }

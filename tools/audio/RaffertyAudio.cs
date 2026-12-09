@@ -403,6 +403,200 @@ namespace RaffertyAudio
         }
     }
 
+
+    // ---------- Эквалайзер и эффекты ----------
+    // Настройки приходят из Rafferty (/eq) и подменяются целиком (неизменяемый объект),
+    // звуковой поток замечает новую версию и пересчитывает коэффициенты.
+    sealed class EqSettings
+    {
+        public static readonly int[] Freq = { 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
+        public readonly float[] Bands = new float[10];   // дБ, −12…+12
+        public float Bass;     // дБ, 0…+12, полка 90 Гц
+        public float Reverb;   // 0…1
+        public bool Eight;     // 8D
+        public float EightSpeed = 0.08f;   // Гц
+        public bool On;
+
+        public bool Active
+        {
+            get
+            {
+                if (!On) return false;
+                if (Bass > 0.05f || Reverb > 0.01f || Eight) return true;
+                foreach (float b in Bands) if (Math.Abs(b) > 0.05f) return true;
+                return false;
+            }
+        }
+
+        public static EqSettings Parse(string query)
+        {
+            var e = new EqSettings();
+            foreach (var kv in query.Split('&'))
+            {
+                int i = kv.IndexOf('=');
+                if (i <= 0) continue;
+                string k = kv.Substring(0, i), v = Uri.UnescapeDataString(kv.Substring(i + 1));
+                float f;
+                if (k == "b")
+                {
+                    string[] parts = v.Split(',');
+                    for (int j = 0; j < 10 && j < parts.Length; j++)
+                        if (float.TryParse(parts[j], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.Bands[j] = Math.Max(-12f, Math.Min(12f, f));
+                }
+                else if (k == "bass" && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.Bass = Math.Max(0f, Math.Min(12f, f));
+                else if (k == "rev" && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.Reverb = Math.Max(0f, Math.Min(1f, f));
+                else if (k == "d8") e.Eight = v == "1";
+                else if (k == "d8s" && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.EightSpeed = Math.Max(0.02f, Math.Min(0.5f, f));
+                else if (k == "on") e.On = v == "1";
+            }
+            return e;
+        }
+
+        public string ToQuery()
+        {
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder("b=");
+            for (int i = 0; i < 10; i++) { if (i > 0) sb.Append(','); sb.Append(Bands[i].ToString("0.#", ic)); }
+            sb.Append("&bass=").Append(Bass.ToString("0.#", ic)).Append("&rev=").Append(Reverb.ToString("0.##", ic))
+              .Append("&d8=").Append(Eight ? "1" : "0").Append("&d8s=").Append(EightSpeed.ToString("0.###", ic)).Append("&on=").Append(On ? "1" : "0");
+            return sb.ToString();
+        }
+    }
+
+    // Биквадратный фильтр (RBJ Audio EQ Cookbook), отдельное состояние на каждый канал
+    sealed class Biquad
+    {
+        double b0, b1, b2, a1, a2;
+        double l1, l2, r1, r2;   // transposed direct form II
+        public bool Bypass = true;
+
+        public void Peak(double rate, double f, double q, double db)
+        {
+            Bypass = Math.Abs(db) < 0.05;
+            if (Bypass) return;
+            double A = Math.Pow(10, db / 40), w = 2 * Math.PI * f / rate, al = Math.Sin(w) / (2 * q), c = Math.Cos(w);
+            Set(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
+        }
+
+        public void LowShelf(double rate, double f, double db)
+        {
+            Bypass = db < 0.05;
+            if (Bypass) return;
+            double A = Math.Pow(10, db / 40), w = 2 * Math.PI * f / rate, c = Math.Cos(w), s = Math.Sin(w);
+            double al = s / 2 * Math.Sqrt(2), sa = 2 * Math.Sqrt(A) * al;
+            Set(A * ((A + 1) - (A - 1) * c + sa), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sa),
+                (A + 1) + (A - 1) * c + sa, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sa);
+        }
+
+        void Set(double nb0, double nb1, double nb2, double na0, double na1, double na2)
+        {
+            b0 = nb0 / na0; b1 = nb1 / na0; b2 = nb2 / na0; a1 = na1 / na0; a2 = na2 / na0;
+        }
+
+        public void Run(ref float l, ref float r)
+        {
+            if (Bypass) return;
+            double x = l, y = b0 * x + l1; l1 = b1 * x - a1 * y + l2; l2 = b2 * x - a2 * y; l = (float)y;
+            x = r; y = b0 * x + r1; r1 = b1 * x - a1 * y + r2; r2 = b2 * x - a2 * y; r = (float)y;
+        }
+    }
+
+    // Лёгкая реверберация (Freeverb: 4 гребенчатых + 2 всепропускающих фильтра на канал)
+    sealed class Reverb
+    {
+        readonly float[][] comb, ap;
+        readonly int[] ci, ai;
+        readonly float[] store;
+        const float Feedback = 0.82f, Damp = 0.25f, ApFeedback = 0.5f;
+
+        public Reverb(int rate)
+        {
+            int[] cl = { 1116, 1188, 1277, 1356 }, al = { 556, 441 };
+            double k = rate / 44100.0;
+            comb = new float[8][]; ci = new int[8]; store = new float[8];
+            for (int i = 0; i < 8; i++) comb[i] = new float[(int)((cl[i % 4] + (i >= 4 ? 23 : 0)) * k)];
+            ap = new float[4][]; ai = new int[4];
+            for (int i = 0; i < 4; i++) ap[i] = new float[(int)((al[i % 2] + (i >= 2 ? 23 : 0)) * k)];
+        }
+
+        public void Run(ref float l, ref float r, float mix)
+        {
+            float input = (l + r) * 0.015f;
+            float ol = 0, or = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                float[] buf = comb[i];
+                float y = buf[ci[i]];
+                store[i] = y * (1 - Damp) + store[i] * Damp;
+                buf[ci[i]] = input + store[i] * Feedback;
+                if (++ci[i] >= buf.Length) ci[i] = 0;
+                if (i < 4) ol += y; else or += y;
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                float[] buf = ap[i];
+                float b = buf[ai[i]];
+                float x = i < 2 ? ol : or;
+                float y = -x + b;
+                buf[ai[i]] = x + b * ApFeedback;
+                if (++ai[i] >= buf.Length) ai[i] = 0;
+                if (i < 2) ol = y; else or = y;
+            }
+            l = l * (1 - mix * 0.35f) + ol * mix * 3f;
+            r = r * (1 - mix * 0.35f) + or * mix * 3f;
+        }
+    }
+
+    sealed class EqChain
+    {
+        readonly int rate;
+        readonly Biquad[] bands = new Biquad[10];
+        readonly Biquad bass = new Biquad();
+        readonly Reverb reverb;
+        EqSettings cur;
+        double phase;
+
+        public EqChain(int rate)
+        {
+            this.rate = rate;
+            for (int i = 0; i < 10; i++) bands[i] = new Biquad();
+            reverb = new Reverb(rate);
+        }
+
+        void Apply(EqSettings s)
+        {
+            cur = s;
+            for (int i = 0; i < 10; i++) bands[i].Peak(rate, Math.Min(EqSettings.Freq[i], rate * 0.45), 1.1, s.On ? s.Bands[i] : 0);
+            bass.LowShelf(rate, 90, s.On ? s.Bass : 0);
+        }
+
+        public void Process(float[] b, int frames, EqSettings s)
+        {
+            if (!ReferenceEquals(s, cur)) Apply(s);
+            if (!s.On) return;
+            bool rev = s.Reverb > 0.01f || s.Eight;
+            float mix = Math.Max(s.Reverb, s.Eight ? 0.18f : 0f);
+            double step = 2 * Math.PI * s.EightSpeed / rate;
+            for (int i = 0; i < frames; i++)
+            {
+                float l = b[2 * i], r = b[2 * i + 1];
+                bass.Run(ref l, ref r);
+                for (int k = 0; k < 10; k++) bands[k].Run(ref l, ref r);
+                if (s.Eight)
+                {
+                    // Звук медленно ходит по кругу: равномощное панорамирование
+                    phase += step; if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
+                    double pan = (Math.Sin(phase) + 1) * Math.PI / 4;
+                    float m = (l + r) * 0.5f, sd = (l - r) * 0.5f;
+                    float gl = (float)(Math.Cos(pan) * 1.41421356), gr = (float)(Math.Sin(pan) * 1.41421356);
+                    l = m * gl + sd * 0.35f; r = m * gr - sd * 0.35f;
+                }
+                if (rev) reverb.Run(ref l, ref r, mix);
+                b[2 * i] = l; b[2 * i + 1] = r;
+            }
+        }
+    }
+
     // ---------- Автообновление ----------
     // 1) Spotify обновился → xpui.spa заменён чистым → rafferty.ps1 repair (без опроса: FileSystemWatcher).
     // 2) Через 90 с после запуска и раз в 6 часов → rafferty.ps1 update (новая версия из GitHub).
@@ -470,9 +664,13 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "3";
+        public const string Version = "4";
 
         static volatile int targetPct = 100;
+        static volatile EqSettings eq = new EqSettings();
+        static readonly string EqFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify", "audio-eq.txt");
+        // Звук идёт через модуль, только когда он что-то меняет: усиление выше 100% или включён эквалайзер
+        static bool Need() { return targetPct > 100 || eq.Active; }
         static volatile bool active;
         static volatile string lastError = "";
         static readonly AutoResetEvent Wake = new AutoResetEvent(false);
@@ -510,6 +708,7 @@ namespace RaffertyAudio
             // Усиление переживает перезапуск модуля (например, при его обновлении)
             int saved;
             if (Spotify.Root() != null && int.TryParse(ReadText(BoostFile), out saved) && saved > 100 && saved <= 400) targetPct = saved;
+            try { if (File.Exists(EqFile)) eq = EqSettings.Parse(File.ReadAllText(EqFile)); } catch { }
 
             var t = new Thread(AudioLoop) { IsBackground = true, Name = "audio" };
             t.Start();
@@ -527,11 +726,11 @@ namespace RaffertyAudio
             try { Native.AvSetMmThreadCharacteristics("Pro Audio", ref idx); } catch { }
             while (true)
             {
-                if (targetPct <= 100) { Wake.WaitOne(); continue; }
+                if (!Need()) { Wake.WaitOne(); continue; }
                 try { lastError = ""; RunBoost(); }
                 catch (Exception e) { lastError = e.Message; Log("ошибка: " + e); }
                 finally { active = false; Spotify.Restore(); }
-                if (targetPct > 100) Wake.WaitOne(2000);
+                if (Need()) Wake.WaitOne(2000);
             }
         }
 
@@ -564,6 +763,7 @@ namespace RaffertyAudio
                 var cc = (IAudioCaptureClient)o;
 
                 var dsp = new Dsp(rate, targetPct / 100f);
+                var chain = new EqChain(rate);
                 uint cushion = (uint)(rate * 15 / 1000);    // запас 15 мс от щелчков
                 uint maxPad = (uint)(rate * 80 / 1000);     // больше 80 мс задержки не копим
                 float[] buf = new float[rate];
@@ -581,7 +781,7 @@ namespace RaffertyAudio
                 int startTick = Environment.TickCount;
                 var rampLog = Environment.GetEnvironmentVariable("RAFFERTY_AUDIO_DEBUG") == "1" ? new StringBuilder() : null;
 
-                while (targetPct > 100)
+                while (Need())
                 {
                     ev.WaitOne(200);
                     if (root.HasExited) { Log("Spotify закрыт"); break; }
@@ -608,7 +808,10 @@ namespace RaffertyAudio
                             if (Environment.TickCount - startTick > 700) { Log("сырой вход: " + rampLog); rampLog = null; }
                         }
 
-                        dsp.Process(buf, n, comp, targetPct / 100f);
+                        // Сначала возвращаем громкость (comp), потом эквалайзер, потом усиление с ограничителем
+                        if (comp != 1f) for (int i = 0; i < n * 2; i++) buf[i] *= comp;
+                        chain.Process(buf, n, eq);
+                        dsp.Process(buf, n, 1f, targetPct / 100f);
 
                         uint pad; Audio.Check(render.GetCurrentPadding(out pad), "вывод: очередь");
                         if (pad > maxPad) continue;                       // догоняем, если накопилась задержка
@@ -704,7 +907,29 @@ namespace RaffertyAudio
                                     try { File.WriteAllText(BoostFile, v.ToString()); } catch { }
                                 }
                             }
-                        if (targetPct > 100 && !active) Thread.Sleep(250);   // дать включиться, чтобы ответ был честным
+                        if (Need() && !active) Thread.Sleep(250);   // дать включиться, чтобы ответ был честным
+                    }
+                    else if (path == "/eq")
+                    {
+                        var ne = EqSettings.Parse(query);
+                        bool was = Need();
+                        eq = ne;
+                        try { File.WriteAllText(EqFile, ne.ToQuery()); } catch { }
+                        if (Need() != was) Wake.Set();
+                        if (Need() && !active) Thread.Sleep(250);
+                    }
+                    else if (path == "/fetch")
+                    {
+                        // Перенос плейлистов: страница Spotify не может читать чужие сайты (CORS),
+                        // поэтому публичный плейлист забирает модуль. Только API Яндекс Музыки, только GET.
+                        c.SendTimeout = 20000;
+                        string url = "";
+                        foreach (var kv in query.Split('&')) if (kv.StartsWith("url=")) url = Uri.UnescapeDataString(kv.Substring(4));
+                        Uri u;
+                        if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" || u.Host != "api.music.yandex.net")
+                        { Reply(s, "400 Bad Request", "{\"ok\":false,\"error\":\"адрес не разрешён\"}", origin); return; }
+                        Reply(s, "200 OK", Fetch(u), origin);
+                        return;
                     }
                     else if (path == "/update") Updater.RunNow();
                     else if (path == "/autoupdate") Updater.SetEnabled(query.Contains("on=1"));
@@ -713,12 +938,42 @@ namespace RaffertyAudio
                     string installed = ReadText(Path.Combine(Home, "dist", "version.txt")).Replace("\"", "");
                     string json = "{\"ok\":true,\"version\":\"" + Version + "\",\"installed\":\"" + installed + "\",\"pct\":" + targetPct + ",\"active\":" + (active ? "true" : "false") +
                                   ",\"error\":\"" + Json(lastError) + "\"" +
+                                  ",\"eq\":\"" + eq.ToQuery() + "\",\"eqActive\":" + (eq.Active ? "true" : "false") +
                                   ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
                                   ",\"updateLog\":\"" + Json(LastLine(Path.Combine(Home, "update.log"))) + "\"}";
                     Reply(s, "200 OK", json, origin);
                 }
                 catch (Exception e) { Log("запрос: " + e.Message); }
             }
+        }
+
+        static string Fetch(Uri u)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                var r = (HttpWebRequest)WebRequest.Create(u);
+                r.Method = "GET";
+                r.Timeout = 15000; r.ReadWriteTimeout = 15000;
+                r.UserAgent = "Rafferty/" + Version;
+                r.Accept = "application/json";
+                r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                using (var resp = (HttpWebResponse)r.GetResponse())
+                using (var rd = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var sb = new StringBuilder();
+                    var buf = new char[8192];
+                    int n;
+                    while ((n = rd.Read(buf, 0, buf.Length)) > 0) { sb.Append(buf, 0, n); if (sb.Length > 8 * 1024 * 1024) break; }
+                    return sb.ToString();
+                }
+            }
+            catch (WebException e)
+            {
+                var hr = e.Response as HttpWebResponse;
+                return "{\"ok\":false,\"error\":\"" + Json(hr != null ? ((int)hr.StatusCode + " " + hr.StatusDescription) : e.Message) + "\"}";
+            }
+            catch (Exception e) { return "{\"ok\":false,\"error\":\"" + Json(e.Message) + "\"}"; }
         }
 
         static string Json(string v)
