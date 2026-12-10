@@ -245,12 +245,12 @@ function Repair {
   if (Test-Patched) { return }
   Write-Log "патч снят (Spotify $(Get-SpotifyVersion)), ставлю заново"
   $script:NoKill = $true; $script:NoAudio = $true
-  Install
+  try { Install } catch { Write-Log "repair: не вышло: $($_.Exception.Message)"; return }
   # Spotify только что запустился после своего обновления — перезапускаем сразу,
   # пока музыка ещё не играет. Иначе Rafferty появится при следующем запуске.
   $p = Get-Process Spotify -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
-  if ($p -and ((Get-Date) - $p.StartTime).TotalSeconds -lt 120) {
-    Write-Log 'Spotify запущен меньше 2 минут назад: перезапускаю'
+  if ($p -and ((Get-Date) - $p.StartTime).TotalSeconds -lt 180) {
+    Write-Log 'Spotify запущен меньше 3 минут назад: перезапускаю'
     Stop-Spotify | Out-Null
     Start-Process $SpotifyExe
   }

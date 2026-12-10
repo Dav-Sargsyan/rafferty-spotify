@@ -3,14 +3,6 @@
 
 const hub = (R.hub = { el: null, tab: "market" });
 
-const CATEGORIES = [
-  { id: "all", label: "Все" },
-  { id: "on", label: "Включённые" },
-  { id: "sound", label: "Звук" },
-  { id: "look", label: "Вид" },
-  { id: "tools", label: "Утилиты" },
-];
-
 // ---------- Long tasks: счётчик подвисаний интерфейса ----------
 const lag = (R.lag = { events: [] });
 try {
@@ -44,28 +36,31 @@ hub.close = () => {
 };
 hub.toggle = (tab) => (hub.el ? hub.close() : hub.open(tab));
 
+const HUB_TABS = [
+  ["market", "Плагины"],
+  ["themes", "Темы"],
+  ["sound", "Эквалайзер"],
+  ["import", "Перенос"],
+  ["stats", "Статистика"],
+  ["settings", "Настройки"],
+  ["status", "Состояние"],
+];
+
 hub.render = () => {
   clearInterval(hub.timer);
-  const nav = [
-    ["market", "Маркет", "puzzle"],
-    ["themes", "Темы", "palette"],
-    ["sound", "Эквалайзер", "volume"],
-    ["import", "Перенос", "import"],
-    ["stats", "Статистика", "chart"],
-    ["settings", "Настройки", "gear"],
-    ["status", "Состояние", "pulse"],
-  ];
-  const side = h("aside", { class: "raf-hub-side" },
-    h("div", { class: "raf-hub-brand" }, h("span", { class: "raf-wordmark" }, "rafferty"), h("span", { class: "raf-hub-ver" }, "v" + R.version)),
-    h("nav", { class: "raf-hub-nav" }, nav.map(([id, label, ic]) =>
-      h("button", { class: "raf-hub-navbtn" + (hub.tab === id ? " is-active" : ""), onClick: () => { hub.tab = id; hub.render(); } }, icon(ic, 18), label))),
-    h("div", { class: "raf-hub-foot" }, `Spotify ${(R.platform && R.platform.version) || "?"}`));
+  // Перерисовка той же вкладки не должна отматывать её наверх
+  const old = hub.win.querySelector(".raf-hub-scroll, .raf-board-main");
+  const keep = old && hub.shown === hub.tab ? old.scrollTop : 0;
+  hub.shown = hub.tab;
+  const top = h("header", { class: "raf-hub-top" },
+    h("span", { class: "raf-wordmark", title: `Rafferty ${R.version}, Spotify ${(R.platform && R.platform.version) || "?"}` }, "rafferty"),
+    h("nav", { class: "raf-hub-nav" }, HUB_TABS.map(([id, label]) =>
+      h("button", { class: "raf-hub-navbtn" + (hub.tab === id ? " is-active" : ""), onClick: () => { hub.tab = id; hub.render(); } }, label))),
+    h("button", { class: "raf-iconbtn", "aria-label": "Закрыть", title: "Закрыть", onClick: hub.close }, icon("close", 20)));
   const page = { market: pageMarket, themes: pageThemes, sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), import: () => pluginPage("import", "Плагин «Перенос плейлистов» выключен.", "Включить перенос", "import"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
-  const title = nav.find((n) => n[0] === hub.tab)[1];
-  const main = h("main", { class: "raf-hub-main" },
-    h("header", { class: "raf-hub-head" }, h("h1", null, title), h("button", { class: "raf-iconbtn", "aria-label": "Закрыть", onClick: hub.close }, icon("close", 20))),
-    h("div", { class: "raf-hub-scroll" }, page));
-  hub.win.replaceChildren(side, main);
+  hub.win.replaceChildren(top, hub.tab === "market" ? page : h("main", { class: "raf-hub-scroll" }, page));
+  const now = hub.win.querySelector(".raf-hub-scroll, .raf-board-main");
+  if (now && keep) now.scrollTop = keep;
 };
 
 // ---------- Вкладка с панелью плагина (статистика, эквалайзер) ----------
@@ -92,79 +87,134 @@ hub.refreshStatuses = () => {
     if (!p) continue;
     el.textContent = statusText(p);
     el.className = "raf-card-status is-" + p.status;
-    const card = el.closest(".raf-card");
-    if (card) card.classList.toggle("is-on", p.status === "running");
+  }
+  for (const el of hub.el.querySelectorAll("[data-pedal]")) {
+    const p = plugins.get(el.dataset.pedal);
+    if (!p) continue;
+    el.classList.toggle("is-on", p.status === "running");
+    el.classList.toggle("is-error", p.status === "error");
   }
 };
 
-// ---------- Маркет ----------
-let marketFilter = "all";
-let marketQuery = "";
-const expanded = new Set();
+// ---------- Плагины: педалборд ----------
+// Эмаль педалей: цвет корпуса и цвет надписи
+const ENAMEL = {
+  cadmium: ["#e2a82c", "#1d1605"], rust: ["#c44f2a", "#fff4ea"], cobalt: ["#2f57ab", "#eef3ff"], teal: ["#2b9482", "#f0fffa"], bone: ["#dcd9cf", "#24221d"],
+  plum: ["#74427f", "#fdf0ff"], rose: ["#dd8ca0", "#2b0d14"], graphite: ["#44484f", "#f2f3f5"], olive: ["#8b9144", "#14160a"], sky: ["#84b8d0", "#0c2029"],
+};
+const PEDAL_COLOR = {
+  "sound-booster": "rust", equalizer: "cadmium", wave: "plum", trash: "graphite", lyrics: "cobalt", style: "rose", declutter: "bone", compact: "sky",
+  adblock: "olive", multiselect: "bone", turbo: "cadmium", "sleep-timer": "cobalt", stats: "teal", import: "rust", quick: "rose",
+  next: "teal", marks: "cobalt", fairshuffle: "olive", cleaner: "sky", bpm: "graphite",
+};
+const enamelOf = (id) => {
+  if (PEDAL_COLOR[id]) return ENAMEL[PEDAL_COLOR[id]];
+  const list = Object.values(ENAMEL);
+  return list[[...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length];
+};
+R.pedalColors = PEDAL_COLOR;
+// Плагины, у которых в меню своя вкладка
+const PLUGIN_TAB = { equalizer: ["sound", "Открыть эквалайзер"], import: ["import", "Открыть перенос"], stats: ["stats", "Открыть статистику"] };
 
-function pluginCard(p) {
-  const d = p.def;
-  const enabled = plugins.isEnabled(d.id);
-  const hasSettings = (d.settings && d.settings.length) || d.panel;
-  const settingsBox = h("div", { class: "raf-card-settings" });
-  const fillSettings = () => {
-    settingsBox.replaceChildren(
-      ...(d.settings || []).filter((s) => !s.hidden).map((s) => ui.settingRow(p.ctx, s)),
-      d.panel ? (() => { try { return d.panel(p.ctx); } catch (e) { return h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message); } })() : null);
+let selectedPlugin = null;
+
+// Ручка на педали: показывает настройку и крутится мышью вверх-вниз
+function knob(ctx, s, many) {
+  const el = h("div", { class: "raf-knob" + (many ? " is-many" : "") });
+  const steps = s.type === "select" ? s.options.length - 1 : Math.round((s.max - s.min) / (s.step || 1));
+  const pos = () => (s.type === "select" ? Math.max(0, s.options.findIndex((o) => String(o.value) === String(ctx.get(s.key)))) : Math.round((ctx.get(s.key) - s.min) / (s.step || 1)));
+  const put = (n) => ctx.set(s.key, s.type === "select" ? s.options[n].value : +(s.min + n * (s.step || 1)).toFixed(4));
+  const paint = () => {
+    const v = ctx.get(s.key);
+    el.style.setProperty("--turn", -135 + (steps ? pos() / steps : 0) * 270 + "deg");
+    el.title = `${s.label}: ${s.type === "select" ? (s.options.find((o) => String(o.value) === String(v)) || {}).label : s.format ? s.format(v) : v}`;
   };
-  const card = h("article", { class: "raf-card" + (p.status === "running" ? " is-on" : "") + (expanded.has(d.id) ? " is-open" : "") },
-    h("div", { class: "raf-card-head" },
-      h("div", { class: "raf-card-icon" }, icon(d.icon || "puzzle", 22)),
-      h("div", { class: "raf-card-title" },
-        h("div", { class: "raf-card-name" }, d.name, p.user ? h("span", { class: "raf-chip" }, "свой") : null),
-        h("div", { class: "raf-card-status is-" + p.status, "data-plugin-status": d.id }, statusText(p))),
-      ui.toggle(enabled, async (on) => { await plugins.setEnabled(d.id, on); if (on && expanded.has(d.id)) fillSettings(); }, d.name)),
-    h("p", { class: "raf-card-desc" }, d.description || ""),
-    h("div", { class: "raf-card-foot" },
-      (d.tags || []).map((t) => h("span", { class: "raf-tag" }, t)),
-      h("span", { class: "raf-grow" }),
-      p.user ? ui.button("Удалить", () => { plugins.removeUser(p.user); hub.render(); }, { iconName: "trash" }) : null,
-      hasSettings ? ui.button(expanded.has(d.id) ? "Скрыть" : "Настроить", (e) => {
-        const open = !expanded.has(d.id);
-        open ? expanded.add(d.id) : expanded.delete(d.id);
-        card.classList.toggle("is-open", open);
-        e.currentTarget.lastChild.textContent = open ? "Скрыть" : "Настроить";
-        if (open) fillSettings();
-      }, { iconName: "gear" }) : null),
-    settingsBox);
-  if (expanded.has(d.id)) fillSettings();
-  return card;
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const y = e.clientY, start = pos();
+    const move = (m) => {
+      const n = clamp(Math.round(start + ((y - m.clientY) / 140) * steps), 0, steps);
+      if (n !== pos()) { put(n); paint(); if (selectedPlugin === ctx.id) hub.paintInspector(); }
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("lostpointercapture", () => el.removeEventListener("pointermove", move), { once: true });
+  });
+  paint();
+  el.paintKnob = paint;
+  return el;
 }
 
+function pedal(p) {
+  const d = p.def;
+  const [bg, ink] = enamelOf(d.id);
+  const turnable = (d.settings || []).filter((s) => !s.hidden && (s.type === "slider" || (s.type === "select" && s.options.length < 12))).slice(0, 3);
+  const el = h("div", { class: "raf-pedal" + (p.status === "running" ? " is-on" : p.status === "error" ? " is-error" : "") + (selectedPlugin === d.id ? " is-selected" : ""), "data-pedal": d.id, style: { "--pd": bg, "--pd-ink": ink } },
+    h("div", { class: "raf-pedal-top" }, turnable.length ? turnable.map((s) => knob(p.ctx, s, turnable.length > 2)) : h("span", { class: "raf-pedal-ic" }, icon(d.icon || "puzzle", 40))),
+    h("button", { class: "raf-pedal-name" }, d.name),
+    h("span", { class: "raf-pedal-led" }),
+    h("button", { class: "raf-stomp", "aria-label": `${d.name}: включить или выключить`, title: "Включить или выключить", onClick: () => plugins.setEnabled(d.id, !plugins.isEnabled(d.id)).then(() => hub.paintInspector()) }));
+  el.addEventListener("click", () => hub.selectPlugin(d.id));
+  return el;
+}
+
+// Что умеет выбранная педаль и её настройки
+function inspector(id) {
+  if (id === "+") return [h("h1", null, "Свой плагин"), installSection(), catalogSection()];
+  const p = plugins.get(id);
+  if (!p) return [];
+  const d = p.def;
+  const tab = PLUGIN_TAB[d.id];
+  const rows = (d.settings || []).filter((s) => !s.hidden).map((s) => ui.settingRow(p.ctx, s));
+  let panel = null;
+  if (d.panel && !tab && p.status === "running") {
+    try { panel = d.panel(p.ctx); } catch (e) { panel = h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message); }
+  }
+  return [
+    h("div", { class: "raf-inspector-head" },
+      h("div", null, h("h1", null, d.name), h("div", { class: "raf-card-status is-" + p.status, "data-plugin-status": d.id }, statusText(p))),
+      ui.toggle(plugins.isEnabled(d.id), async (on) => { await plugins.setEnabled(d.id, on); hub.paintInspector(); }, d.name)),
+    h("p", { class: "raf-card-desc" }, d.description || ""),
+    tab && p.status === "running" ? h("div", null, ui.button(tab[1], () => { hub.tab = tab[0]; hub.render(); }, { kind: "primary" })) : null,
+    rows.length ? h("div", null, rows) : null,
+    panel,
+    p.user ? h("div", null, ui.button("Удалить плагин", () => { plugins.removeUser(p.user); selectedPlugin = null; hub.render(); }, { iconName: "trash", kind: "danger" })) : null,
+  ].filter(Boolean);
+}
+
+hub.paintInspector = () => {
+  const box = hub.el && hub.el.querySelector(".raf-inspector");
+  if (!box) return;
+  const keep = box.dataset.for === selectedPlugin ? box.scrollTop : 0;
+  box.dataset.for = selectedPlugin || "";
+  box.replaceChildren(...inspector(selectedPlugin).filter(Boolean));
+  box.scrollTop = keep;
+};
+hub.selectPlugin = (id) => {
+  if (selectedPlugin === id) return;
+  selectedPlugin = id;
+  hub.el.querySelectorAll(".raf-pedal, .raf-pedal-add").forEach((e) => e.classList.toggle("is-selected", (e.dataset.pedal || "+") === id));
+  hub.paintInspector();
+};
+
 function pageMarket() {
-  const grid = h("div", { class: "raf-grid" });
-  const fill = () => {
-    const q = marketQuery.toLowerCase();
-    const list = plugins.list().filter((p) => {
-      const d = p.def;
-      if (d.hiddenInMarket) return false;
-      if (marketFilter === "on" && !plugins.isEnabled(d.id)) return false;
-      if (!["all", "on"].includes(marketFilter) && d.category !== marketFilter) return false;
-      if (q && !(`${d.name} ${d.description} ${(d.tags || []).join(" ")}`.toLowerCase().includes(q))) return false;
-      return true;
-    });
-    grid.replaceChildren(...(list.length ? list.map(pluginCard) : [h("div", { class: "raf-empty" }, "Ничего не найдено")]));
+  const all = plugins.list().filter((p) => !p.def.hiddenInMarket);
+  if (!selectedPlugin || (selectedPlugin !== "+" && !plugins.get(selectedPlugin))) selectedPlugin = all[0] && all[0].def.id;
+  const group = (p) => (p.user ? "user" : ["sound", "look"].includes(p.def.category) ? p.def.category : "tools");
+  const row = (id, title, extra) => {
+    const list = all.filter((p) => group(p) === id).map(pedal);
+    return list.length || extra ? h("section", { class: "raf-board-row" }, h("h2", null, title), h("div", { class: "raf-pedals" }, list, extra)) : null;
   };
-  const search = h("input", { class: "raf-input raf-search", type: "search", placeholder: "Поиск плагинов…", value: marketQuery });
-  search.addEventListener("input", () => { marketQuery = search.value; fill(); });
-  const chips = h("div", { class: "raf-chips" }, CATEGORIES.map((c) =>
-    h("button", { class: "raf-chipbtn" + (marketFilter === c.id ? " is-active" : ""), onClick: (e) => {
-      marketFilter = c.id;
-      chips.querySelectorAll(".raf-chipbtn").forEach((b) => b.classList.remove("is-active"));
-      e.currentTarget.classList.add("is-active");
-      fill();
-    } }, c.label)));
-  fill();
-  return h("div", { class: "raf-page" },
-    h("div", { class: "raf-toolbar" }, search, chips),
-    grid,
-    installSection(),
-    catalogSection());
+  const add = h("button", { class: "raf-pedal-add" + (selectedPlugin === "+" ? " is-selected" : ""), onClick: () => hub.selectPlugin("+") }, "Добавить свой плагин");
+  const side = h("aside", { class: "raf-inspector" });
+  side.dataset.for = selectedPlugin || "";
+  side.append(...inspector(selectedPlugin).filter(Boolean));
+  // Двигаете ползунок справа — ручка на педали поворачивается следом
+  side.addEventListener("input", () => hub.el && hub.el.querySelectorAll(".raf-knob").forEach((k) => k.paintKnob()));
+  side.addEventListener("change", () => hub.el && hub.el.querySelectorAll(".raf-knob").forEach((k) => k.paintKnob()));
+  return h("div", { class: "raf-board" },
+    h("div", { class: "raf-board-main" }, row("sound", "Звук"), row("look", "Вид"), row("tools", "Удобства"), row("user", "Свои", add)),
+    side);
 }
 
 function installSection() {
@@ -183,7 +233,6 @@ function installSection() {
     install(await f.text(), "file", f.name.replace(/\.js$/, ""));
   });
   return h("section", { class: "raf-section" },
-    h("h2", null, "Установить свой плагин"),
     h("p", { class: "raf-muted" }, "Плагин — это обычный JS-файл, который вызывает Rafferty.plugins.define({...}). Устанавливайте только то, чему доверяете: плагин работает внутри Spotify с вашим аккаунтом."),
     h("div", { class: "raf-row" },
       url,
@@ -227,7 +276,7 @@ function themePreview(t) {
   const p = themes.resolve(t.id);
   const isOrig = !p.bg;
   const v = isOrig ? { bg: "#121212", surface: "#1f1f1f", accent: "#1ed760", text: "#ffffff", sub: "#b3b3b3" } : p;
-  return h("div", { class: "raf-theme-preview", style: { "--p-bg": v.bg, "--p-surface": v.surface, "--p-accent": v.accent, "--p-text": v.text, "--p-sub": v.sub } },
+  return h("div", { class: "raf-theme-preview" + (t.skin ? " is-" + t.skin : ""), style: { "--p-bg": v.bg, "--p-surface": v.surface, "--p-accent": v.accent, "--p-text": v.text, "--p-sub": v.sub } },
     h("div", { class: "raf-tp-side" }, h("i"), h("i"), h("i")),
     h("div", { class: "raf-tp-main" }, h("b"), h("i"), h("i"), h("div", { class: "raf-tp-row" }, h("span"), h("span"), h("span"))),
     h("div", { class: "raf-tp-bar" }, h("span", { class: "raf-tp-play" }), h("span", { class: "raf-tp-progress" })));
@@ -235,11 +284,18 @@ function themePreview(t) {
 
 function pageThemes() {
   const cur = themes.currentId();
-  const grid = h("div", { class: "raf-theme-grid" }, themes.list.map((t) =>
-    h("button", { class: "raf-theme" + (t.id === cur ? " is-active" : ""), onClick: () => { themes.set(t.id); hub.render(); } },
-      themePreview(t),
-      h("div", { class: "raf-theme-meta" }, h("b", null, t.name), h("span", null, t.note)),
-      t.id === cur ? h("span", { class: "raf-theme-check" }, icon("check", 14)) : null)));
+  const pick = (t) => () => { themes.set(t.id); hub.render(); };
+  // Темы, которые переделывают весь Spotify: показываем, каким он станет
+  const skins = h("div", { class: "raf-skins" }, themes.list.filter((t) => t.skin).map((t) =>
+    h("button", { class: "raf-theme" + (t.id === cur ? " is-active" : ""), "aria-pressed": String(t.id === cur), onClick: pick(t) },
+      themePreview(t), h("div", { class: "raf-theme-meta" }, h("b", null, t.name), h("span", null, t.note)))));
+  // Только цвета: конверты пластинок
+  const sleeves = h("div", { class: "raf-sleeves" }, themes.list.filter((t) => !t.skin).map((t) => {
+    const r = themes.resolve(t.id);
+    const v = r.bg ? r : { bg: "#121212", surface: "#1f1f1f", accent: "#1ed760", text: "#ffffff", sub: "#b3b3b3" };
+    return h("button", { class: "raf-sleeve" + (t.id === cur ? " is-active" : ""), "aria-pressed": String(t.id === cur), title: t.note, onClick: pick(t), style: { "--p-bg": v.bg, "--p-surface": v.surface, "--p-accent": v.accent, "--p-text": v.text, "--p-sub": v.sub } },
+      h("span", { class: "raf-sleeve-disc" }), h("span", { class: "raf-sleeve-art" }), t.name);
+  }));
 
   // Своя тема: 5 цветов. Пустые (панели, текст) подбираются от фона автоматически.
   const c = themes.custom();
@@ -334,7 +390,9 @@ function pageThemes() {
       h("div", { class: "raf-setting-hint" }, "Как в обычном Spotify: шапки плейлистов и альбомов окрашиваются под обложку. Выключено — везде фон темы")),
     ui.toggle(settings.get("theme:pageColors", false), (v) => settings.set("theme:pageColors", v)));
 
-  return h("div", { class: "raf-page" }, grid,
+  return h("div", { class: "raf-page is-wide" },
+    h("section", { class: "raf-section", style: { gap: "18px" } }, h("h2", null, "Меняют весь Spotify"), skins),
+    h("section", { class: "raf-section", style: { gap: "18px" } }, h("h2", null, "Только цвета"), sleeves),
     h("section", { class: "raf-section" }, h("h2", null, "Своя тема"), customRow),
     h("section", { class: "raf-section" }, h("h2", null, "Фон и шрифт"), bgSection),
     h("section", { class: "raf-section" }, h("h2", null, "Динамика"), coverRow, pageRow),
@@ -373,7 +431,7 @@ function pageSettings() {
 
   return h("div", { class: "raf-page" },
     h("section", { class: "raf-section" }, h("h2", null, "Общие"),
-      row("Каталог плагинов", "Адрес JSON-каталога сообщества: появится в Маркете", catalog)),
+      row("Каталог плагинов", "Адрес JSON-каталога сообщества: появится во вкладке «Плагины»", catalog)),
     updatesSection(row),
     h("section", { class: "raf-section" }, h("h2", null, "Горячие клавиши"),
       h("p", { class: "raf-muted" }, "Нажмите на сочетание и задайте новое. Backspace — отключить, Esc — отмена."),
@@ -512,5 +570,5 @@ function pageStatus() {
   return h("div", { class: "raf-page" },
     stats,
     h("section", { class: "raf-section" }, h("h2", null, "Плагины"), list),
-    h("p", { class: "raf-muted" }, "Подвисание — это задача дольше 50 мс в интерфейсе Spotify. Если их много, включите «Турбо-режим» в Маркете."));
+    h("p", { class: "raf-muted" }, "Подвисание — это задача дольше 50 мс в интерфейсе Spotify. Если их много, включите «Турбо-режим» во вкладке «Плагины»."));
 }

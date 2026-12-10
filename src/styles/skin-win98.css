@@ -1,0 +1,71 @@
+/* ===== 98: окна, кнопки и панель задач старой Windows ===== */
+html[data-raf-skin="win98"] {
+  --w-up: inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  --w-down: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+  --w-title: linear-gradient(90deg, #000080, #1084d0);
+}
+html[data-raf-skin="win98"] *:not(#raf-hub *, .raf-lyrics *), html[data-raf-skin="win98"] *:not(#raf-hub *, .raf-lyrics *)::before, html[data-raf-skin="win98"] *:not(#raf-hub *, .raf-lyrics *)::after { border-radius: 0 !important; }
+html[data-raf-skin="win98"] :is(body, button, input, h1, h2, p, a, span, [data-encore-id="text"]):not(#raf-hub *, .raf-lyrics *) { font-family: "Microsoft Sans Serif", Tahoma, sans-serif !important; letter-spacing: 0 !important; }
+html[data-raf-skin="win98"] #main, html[data-raf-skin="win98"] [data-testid="root"] > div:first-child { background: #008080 !important; }
+html[data-raf-skin="win98"] [data-testid="root"] > div:first-child { --panel-gap: 10px !important; }
+
+/* Верх: серая панель инструментов */
+html[data-raf-skin="win98"] #global-nav-bar { background: #c0c0c0 !important; box-shadow: var(--w-up); margin: -10px -10px 0; padding: 0 10px; height: 60px; }
+html[data-raf-skin="win98"] #global-nav-bar :is(button, .raf-brand), html[data-raf-skin="win98"] .raf-brand { background: #c0c0c0 !important; box-shadow: var(--w-up); color: #000 !important; }
+html[data-raf-skin="win98"] #global-nav-bar button:active { box-shadow: var(--w-down); }
+html[data-raf-skin="win98"] #global-nav-bar input { background: #fff !important; color: #000 !important; box-shadow: var(--w-down) !important; }
+html[data-raf-skin="win98"] #global-nav-bar [role="search"] button { box-shadow: none; background: transparent !important; }
+html[data-raf-skin="win98"] .raf-brand .raf-wordmark { -webkit-text-fill-color: #000080; background: none; filter: none !important; font-size: 14px; font-weight: 700; padding: 0; }
+html[data-raf-skin="win98"] .raf-brand-dot { display: none; }
+
+/* Окна */
+html[data-raf-skin="win98"] #Desktop_LeftSidebar_Id, html[data-raf-skin="win98"] #main-view,
+html[data-raf-skin="win98"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child {
+  background: #c0c0c0 !important; box-shadow: var(--w-up); padding: 25px 4px 4px !important; position: relative; overflow: hidden; box-sizing: border-box;
+}
+html[data-raf-skin="win98"] #Desktop_LeftSidebar_Id::before, html[data-raf-skin="win98"] #main-view::before,
+html[data-raf-skin="win98"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child::before {
+  content: "Медиатека"; position: absolute; z-index: 5; top: 4px; left: 4px; right: 4px; height: 18px; padding: 0 0 0 5px;
+  font: 700 12px/18px "Microsoft Sans Serif", Tahoma, sans-serif; color: #fff;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='54' height='14' shape-rendering='crispEdges'%3E%3Cpath fill='%23c0c0c0' d='M0 0h16v14H0zM16 0h16v14H16zM34 0h16v14H34z'/%3E%3Cpath fill='%23fff' d='M0 0h15v1H1v12H0zM16 0h15v1H17v12h-1zM34 0h15v1H35v12h-1z'/%3E%3Cpath fill='%23000' d='M0 13h16V0h-1v13zM16 13h16V0h-1v13zM34 13h16V0h-1v13zM4 9h6v2H4zM19 3h9v8h-9zm1 2v5h7V5zM38 3h2l2 2 2-2h2l-3 3.5 3 3.5h-2l-2-2-2 2h-2l3-3.5z' fill-rule='evenodd'/%3E%3C/svg%3E") no-repeat right center, var(--w-title);
+}
+html[data-raf-skin="win98"] #main-view::before { content: "Моя музыка"; }
+html[data-raf-skin="win98"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child::before { content: "Сейчас играет"; }
+html[data-raf-skin="win98"] .main-view-container { background: #fff; box-shadow: var(--w-down); padding: 2px; }
+html[data-raf-skin="win98"] #main-view main div[style*="background-color"], html[data-raf-skin="win98"] #main-view [data-testid="entity-header"] > div:first-child, html[data-raf-skin="win98"] #main-view div[style*="--background-base"]:empty { background: #fff !important; }
+html[data-raf-skin="win98"] #main-view [data-testid="topbar"] { top: 25px; }
+html[data-raf-skin="win98"] #main-view [data-testid="topbar"] > div:first-child { background: #c0c0c0 !important; box-shadow: var(--w-up); }
+html[data-raf-skin="win98"] #Desktop_LeftSidebar_Id :is(nav > div, .YourLibraryX), html[data-raf-skin="win98"] #Desktop_PanelContainer_Id, html[data-raf-skin="win98"] #Desktop_PanelContainer_Id > div { background: #c0c0c0 !important; }
+html[data-raf-skin="win98"] #Desktop_LeftSidebar_Id [role="grid"] { background: #fff; box-shadow: var(--w-down); padding: 2px; }
+html[data-raf-skin="win98"] #main-view h1 { font-size: 2.4rem !important; font-weight: 700 !important; }
+
+/* Выделение строк — синее */
+html[data-raf-skin="win98"] :is([data-testid="tracklist-row"]:hover, [data-testid="tracklist-row"][aria-selected="true"], #Desktop_LeftSidebar_Id [data-encore-id="listRow"]:hover, [data-encore-id="card"]:hover) { background: #000080 !important; outline: 1px dotted #fff; outline-offset: -1px; }
+html[data-raf-skin="win98"] :is([data-testid="tracklist-row"]:hover, #Desktop_LeftSidebar_Id [data-encore-id="listRow"]:hover, [data-encore-id="card"]:hover) * { color: #fff !important; background-color: transparent; }
+html[data-raf-skin="win98"] :is(#Desktop_LeftSidebar_Id [data-encore-id="listRow"], [data-encore-id="card"])::before, html[data-raf-skin="win98"] :is(#Desktop_LeftSidebar_Id [data-encore-id="listRow"], [data-encore-id="card"])::after { background: none !important; }
+
+/* Кнопки и вкладки */
+html[data-raf-skin="win98"] :is([data-encore-id="buttonPrimary"] > span, [data-encore-id="chip"] > span, button[aria-label="Create"], button[aria-label="Создать"]) { background: #c0c0c0 !important; color: #000 !important; box-shadow: var(--w-up) !important; }
+html[data-raf-skin="win98"] :is([data-encore-id="buttonPrimary"]:active > span, [data-encore-id="chip"][aria-checked="true"] > span) { box-shadow: var(--w-down) !important; }
+html[data-raf-skin="win98"] div:has(> [data-testid="shortcut-background"]) { background: #c0c0c0; box-shadow: var(--w-up); }
+html[data-raf-skin="win98"] [data-testid="shortcut-background"] { background: none !important; }
+
+/* Панель задач */
+html[data-raf-skin="win98"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) { background: #c0c0c0; box-shadow: var(--w-up); margin: 0 -10px -10px; padding: 2px 8px; }
+html[data-raf-skin="win98"] [data-testid="now-playing-bar"] { background: none !important; }
+html[data-raf-skin="win98"] [data-testid="now-playing-bar"] > div { height: 66px; }
+html[data-raf-skin="win98"] [data-testid="now-playing-bar"] > div > div:first-child { box-shadow: var(--w-down); padding: 4px 8px; height: 58px; box-sizing: border-box; display: flex; align-items: center; }
+html[data-raf-skin="win98"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] img { width: 46px !important; height: 46px !important; }
+html[data-raf-skin="win98"] [data-testid="general-controls"] button { background: #c0c0c0; box-shadow: var(--w-up); min-width: 34px; min-height: 26px; margin: 0 1px; }
+html[data-raf-skin="win98"] [data-testid="general-controls"] button > span { box-shadow: none !important; background: none !important; }
+html[data-raf-skin="win98"] [data-testid="general-controls"] button:active { box-shadow: var(--w-down); }
+html[data-raf-skin="win98"] [data-testid="progress-bar"] { --fg-color: #000080 !important; --bg-color: #fff !important; }
+html[data-raf-skin="win98"] [data-testid="progress-bar-background"] { height: 12px !important; background: #fff; box-shadow: var(--w-down); }
+html[data-raf-skin="win98"] [data-testid="progress-bar-handle"] { display: block !important; width: 11px !important; height: 20px !important; background: #c0c0c0 !important; box-shadow: var(--w-up) !important; }
+
+/* Полосы прокрутки */
+html[data-raf-skin="win98"] .os-scrollbar-vertical { --os-size: 16px; width: 16px !important; opacity: 1 !important; visibility: visible !important; background: repeating-conic-gradient(#fff 0 25%, #c0c0c0 0 50%) 0 0 / 2px 2px; }
+html[data-raf-skin="win98"] .os-scrollbar-vertical .os-scrollbar-handle { width: 16px !important; background: #c0c0c0 !important; box-shadow: var(--w-up); min-height: 30px; }
+html[data-raf-skin="win98"] ::selection { background: #000080; color: #fff; }
+html[data-raf-skin="win98"] [data-testid="now-playing-bar"] :is(button, .raf-volpct, .raf-boost-chip) { color: #000 !important; }
+html[data-raf-skin="win98"] #main-view [role="grid"] img, html[data-raf-skin="win98"] [data-testid="card-image"] { box-shadow: none; }

@@ -145,42 +145,6 @@
 }
 .raf-popover.raf-in { opacity: 1; transform: none; }
 
-/* ---------- Хаб ---------- */
-.raf-hub { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; opacity: 0; transition: opacity 0.2s var(--raf-ease); font-family: var(--raf-font); }
-.raf-hub.raf-in { opacity: 1; }
-.raf-hub-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.62); }
-.raf-hub-window {
-  position: relative;
-  width: min(1080px, calc(100vw - 48px));
-  height: min(760px, calc(100vh - 64px));
-  display: grid; grid-template-columns: 220px 1fr;
-  background: linear-gradient(160deg, rgba(var(--raf-accent-rgb, 167, 139, 250), 0.10), transparent 40%), var(--raf-glass);
-  border: 1px solid var(--raf-line);
-  border-radius: 22px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  color: #fff;
-  transform: translateY(12px) scale(0.985);
-  transition: transform 0.28s var(--raf-ease);
-}
-.raf-hub.raf-in .raf-hub-window { transform: none; }
-.raf-hub-side { display: flex; flex-direction: column; gap: 18px; padding: 22px 14px; border-right: 1px solid var(--raf-line); background: rgba(0, 0, 0, 0.18); }
-.raf-hub-brand { display: flex; align-items: baseline; gap: 8px; padding: 0 10px; }
-.raf-hub-brand .raf-wordmark { font-size: 40px; line-height: 1; }
-.raf-hub-ver { font: 600 11px var(--raf-font); color: rgba(255, 255, 255, 0.45); }
-.raf-hub-nav { display: flex; flex-direction: column; gap: 4px; }
-.raf-hub-navbtn { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: rgba(255, 255, 255, 0.72); font: 700 14px var(--raf-font); cursor: pointer; text-align: left; transition: background-color 0.15s, color 0.15s; }
-.raf-hub-navbtn:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
-.raf-hub-navbtn.is-active { background: rgba(var(--raf-accent-rgb, 167, 139, 250), 0.16); color: #fff; }
-.raf-hub-navbtn.is-active .raf-icon { color: var(--raf-accent, #a78bfa); }
-.raf-hub-foot { margin-top: auto; padding: 0 12px; font: 500 11px var(--raf-font); color: rgba(255, 255, 255, 0.4); }
-.raf-hub-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.raf-hub-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 28px 12px; }
-.raf-hub-head h1 { margin: 0; font: 800 26px var(--raf-font); letter-spacing: -0.01em; }
-.raf-hub-scroll { flex: 1; overflow: auto; padding: 4px 28px 28px; }
-.raf-hub-scroll::-webkit-scrollbar { width: 10px; }
-.raf-hub-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
-
 .raf-page { display: flex; flex-direction: column; gap: 22px; }
 .raf-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .raf-search { flex: 1 1 240px; }
@@ -277,12 +241,6 @@
 .raf-dot.is-running { background: var(--raf-accent, #a78bfa); box-shadow: 0 0 8px var(--raf-accent, #a78bfa); }
 .raf-dot.is-error { background: #ff5470; }
 
-@media (max-width: 760px) {
-  .raf-hub-window { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .raf-hub-side { flex-direction: row; align-items: center; overflow-x: auto; padding: 12px; }
-  .raf-hub-nav { flex-direction: row; }
-  .raf-hub-foot { display: none; }
-}
 .raf-kbd { font: 700 12px var(--raf-font); color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--raf-line); border-bottom-width: 2px; border-radius: 7px; padding: 5px 10px; cursor: pointer; min-width: 90px; }
 .raf-kbd:hover { border-color: var(--raf-accent, #a78bfa); }
 .raf-kbd.is-off { color: rgba(255, 255, 255, 0.4); }
