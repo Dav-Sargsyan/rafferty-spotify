@@ -31,6 +31,8 @@ html[data-raf-skin="island"] #Desktop_LeftSidebar_Id [role="grid"],
 html[data-raf-skin="island"] #Desktop_PanelContainer_Id [data-overlayscrollbars-viewport] > div { padding-bottom: 104px; }
 html[data-raf-skin="island"] .main-view-container__scroll-node-child { padding-bottom: 110px; }
 html[data-raf-skin="island"] #Desktop_LeftSidebar_Id img { border-radius: 12px !important; }
+/* Подложка Spotify под обложкой почти квадратная и вылезала из-под скруглённой картинки */
+html[data-raf-skin="island"] #Desktop_LeftSidebar_Id :has(> img[data-testid="entity-image"]) { background: none !important; box-shadow: none !important; }
 html[data-raf-skin="island"] [data-testid="card-image"] { border-radius: 20px !important; }
 html[data-raf-skin="island"] [data-encore-id="card"], html[data-raf-skin="island"] [data-encore-id="listRow"] { border-radius: 18px; }
 html[data-raf-skin="island"] [data-testid="tracklist-row"] { border-radius: 14px; }

@@ -22,6 +22,11 @@
   border-radius: var(--raf-cover-radius, 8px) !important;
 }
 
+/* Под обложкой в плеере у Spotify лежит своя подложка: без этого её углы торчат из-под скруглённой картинки */
+.raf-style-on [data-testid="cover-art-container"] :is([data-testid="cover-art-button"], :has(> img)) {
+  border-radius: var(--raf-cover-radius, 8px) !important;
+}
+
 /* Кнопки Play и прогресс */
 .raf-style-glow [data-testid="control-button-playpause"] {
   box-shadow: 0 0 0 0 rgba(var(--raf-accent-rgb, 167, 139, 250), 0);
