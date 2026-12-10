@@ -75,9 +75,6 @@
 .raf-hub .raf-detail-title .raf-switch-input:checked + .raf-switch-track .raf-switch-thumb { transform: translateX(26px); }
 .raf-detail-head p { margin: 18px 0 0; max-width: 58ch; font-size: 16px; line-height: 1.55; color: rgba(255, 255, 255, 0.78); text-wrap: pretty; }
 .raf-detail-error { margin: 0; color: #ff9d9d; font-size: 15px; line-height: 1.5; }
-.raf-big { font: 400 148px/1 var(--raf-font); letter-spacing: -0.05em; margin: 10px 0 34px -6px; font-variant-numeric: tabular-nums; }
-.raf-hero .raf-slider-value { display: none; }
-.raf-hero-ends { display: flex; justify-content: space-between; margin-top: 12px; font-size: 13px; color: var(--hb-sub); }
 /* Настройки одной стеклянной плитой */
 .raf-group { border-radius: 22px; padding: 4px 24px; background: var(--hb-glass); box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.2); }
 
@@ -234,7 +231,6 @@
   .raf-detail { padding: 14px 32px 48px 32px; }
   .raf-hub-scroll { padding: 14px 32px 56px; }
   .raf-detail-head h1, .raf-detail-in > h1 { font-size: 40px; }
-  .raf-big { font-size: 108px; }
   .raf-page.is-split > .raf-section:not(.is-full) { grid-template-columns: 170px minmax(0, 1fr); column-gap: 28px; }
   .raf-hub .raf-section h2 { font-size: 21px; }
 }
@@ -245,7 +241,6 @@
   .raf-split { grid-template-columns: 230px minmax(0, 1fr); }
   .raf-detail { padding: 10px 20px 40px; }
   .raf-detail-head h1, .raf-detail-in > h1 { font-size: 32px; }
-  .raf-big { font-size: 84px; }
   .raf-hub .raf-setting { flex-wrap: wrap; gap: 10px; }
   .raf-page.is-split > .raf-section:not(.is-full) { display: flex; }
   .raf-skin, .raf-skin:nth-child(-n + 2) { grid-column: span 3; }

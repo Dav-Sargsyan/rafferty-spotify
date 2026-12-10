@@ -11,9 +11,9 @@ plugins.define({
   category: "tools",
   icon: "check",
   tags: ["выделение", "плейлист", "мышь"],
-  description: "Выделили песню — появляются точки: тыкайте по ним или по строкам, чтобы быстро выбрать остальные, выделение не сбросится. Зажмите ЛКМ на песне и ведите вверх или вниз — выделится весь диапазон. Перетаскивание песен вбок в плейлист работает как раньше.",
+  description: "Помогает выбрать сразу много песен. Выделите одну, и у остальных появятся точки для отметки. Чтобы выделить песни подряд, зажмите кнопку мыши и ведите по списку.",
   settings: [
-    { key: "drag", type: "toggle", label: "Выделение протягиванием", default: true, hint: "Зажать ЛКМ на песне и вести вверх/вниз" },
+    { key: "drag", type: "toggle", label: "Выделение протягиванием", default: true, hint: "Зажмите кнопку мыши на песне и ведите вверх или вниз" },
   ],
 
   start(ctx) {
@@ -106,7 +106,10 @@ plugins.define({
       ctrlClick(row);
       refreshSoon(grid);
     }, true);
-    ctx.listen(window, "keyup", () => document.querySelectorAll('[role="grid"].raf-ms-on, [role="grid"]').forEach((g) => refresh(g)), true);
+    ctx.listen(window, "keyup", (e) => {
+      if (e.target && /^(input|textarea)$/i.test(e.target.tagName)) return;
+      document.querySelectorAll('[role="grid"]').forEach((g) => refresh(g));
+    }, true);
 
     // ----- протягивание -----
     let drag = null;   // { grid, anchor, toggled:Set<idx>, x, y, moved, active }

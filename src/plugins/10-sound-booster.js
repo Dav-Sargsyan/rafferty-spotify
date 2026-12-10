@@ -11,9 +11,9 @@ plugins.define({
   category: "sound",
   icon: "volume",
   tags: ["громкость", "усилитель", "boost"],
-  description: "Громкость выше 100%, до 400%, как Sound Booster в браузере. Включается сразу, без «звука из банки»: ограничитель не даёт хрипеть. Кнопка «%» рядом с громкостью, колесо мыши, Ctrl+Alt+↑/↓. Работает через аудиомодуль Rafferty.",
+  description: "Поднимает громкость выше обычного максимума, до 400%, и не даёт звуку хрипеть. Усиление меняется кнопкой с процентами рядом с громкостью.",
   settings: [
-    { key: "boost", type: "slider", label: "Усиление", min: 100, max: 400, step: 10, default: 100, format: (v) => v + "%" },
+    { key: "boost", type: "slider", label: "Усиление", min: 100, max: 400, step: 10, default: 100, format: (v) => v + "%", hidden: true },
   ],
 
   start(ctx) {
@@ -84,9 +84,9 @@ plugins.define({
     chip.addEventListener("wheel", (e) => { e.preventDefault(); set(st.pct + (e.deltaY < 0 ? 10 : -10)); }, { passive: false });
 
     const statusText = () => {
-      if (st.online === false) return ["bad", "Аудиомодуль не отвечает. Он запускается сам вместе с Windows и после установки; жду, проверяю каждые 2 секунды. Если не появится — переустановите Rafferty."];
-      if (st.error && st.pct > 100) return ["bad", "Модуль: " + st.error];
-      if (st.pct <= 100) return ["", "Обычная громкость Spotify. Модуль ждёт и звук не трогает."];
+      if (st.online === false) return ["bad", "Звуковой модуль Rafferty не отвечает, пробую подключиться снова. Если не получится, переустановите Rafferty."];
+      if (st.error && st.pct > 100) return ["bad", "Не получается усилить звук: " + st.error];
+      if (st.pct <= 100) return ["", "Обычная громкость Spotify"];
       return ["", st.active ? "Усиление работает" : "Включаю…"];
     };
 
@@ -104,9 +104,9 @@ plugins.define({
         value.textContent = st.pct + "%";
         slider.setValue(st.pct);
         presets.forEach((b) => b.classList.toggle("is-active", +b.dataset.p === st.pct));
-        const [kind, html] = statusText();
+        const [kind, text] = statusText();
         status.className = "raf-boost-status" + (kind === "bad" ? " is-bad" : "");
-        status.innerHTML = html;
+        status.textContent = text;
       };
       listeners.add(paint);
       paint();

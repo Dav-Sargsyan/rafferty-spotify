@@ -63,7 +63,7 @@ async function devAudioReport() {
   // Скрипт стоит первым в <head>: стили и тема применяются до первой отрисовки Spotify
   addStyle("ui", STYLES.ui);
   addStyle("hub", STYLES.hub);
-  themes.apply();
+  try { themes.apply(); } catch (e) { warn("тема не применилась:", e); }
   plugins.loadUserPlugins();
 
   try {
@@ -238,7 +238,7 @@ async function devReport() {
     tests: {},
   };
   for (const [name, fn] of Object.entries(R.devTests)) {
-    try { rep.tests[name] = await fn(); } catch (e) { rep.tests[name] = { error: String(e && e.stack || e).slice(0, 400) }; }
+    try { rep.tests[name] = await Promise.race([fn(), sleep(150000).then(() => ({ error: "зависла" }))]); } catch (e) { rep.tests[name] = { error: String(e && e.stack || e).slice(0, 400) }; }
   }
   try {
     await fetch("http://127.0.0.1:47800/report?stage=final", { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(rep) });

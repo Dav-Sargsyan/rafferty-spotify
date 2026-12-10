@@ -5,7 +5,7 @@ plugins.define({
   name: "Что дальше",
   category: "tools",
   icon: "skip",
-  description: "За несколько секунд до конца песни показывает, какая будет следующей, и даёт её убрать. Та же карточка появляется, если навести на кнопку «Следующий»: там видно, сколько ещё треков в очереди и на сколько времени.",
+  description: "Перед концом песни показывает, что заиграет дальше, и позволяет убрать этот трек. Наведите на кнопку «Следующий», чтобы узнать, сколько музыки осталось в очереди.",
   settings: [
     { key: "auto", type: "toggle", label: "Показывать перед концом песни", default: true },
     { key: "lead", type: "slider", label: "За сколько секунд", min: 5, max: 30, step: 1, default: 12, format: (v) => v + " с" },
@@ -93,7 +93,12 @@ plugins.define({
 
     ctx.listen(document, "pointerover", (e) => {
       const on = e.target.closest && e.target.closest(NEXT);
-      if (on) { clearTimeout(hideT); if (!card && !hoverT) hoverT = setTimeout(() => { hoverT = 0; show(true); }, 350); }
+      if (on) { clearTimeout(hideT); if (!card && !hoverT) hoverT = setTimeout(async () => {
+          hoverT = 0;
+          await show(true);
+          const btn = document.querySelector(NEXT);
+          if (card && !(btn && btn.matches(":hover")) && !card.matches(":hover")) hideSoon();   // мышь уже ушла
+        }, 350); }
       else { clearTimeout(hoverT); hoverT = 0; if (card && !card.contains(e.target) && e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(NEXT)) hideSoon(); }
     });
     ctx.onStop(() => { clearTimeout(timer); clearTimeout(hoverT); hide(); });

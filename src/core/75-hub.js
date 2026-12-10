@@ -39,8 +39,14 @@ hub.open = (tab) => {
     plugins.on("change", () => hub.tab === "market" || hub.tab === "status" ? hub.refreshStatuses() : null),
     player.on("songchange", paintAmbient),
   ];
+  const onKey = (e) => {
+    if (e.key !== "Escape" || R.hotkeyPaused || ui._pop || document.querySelector(".raf-lyrics, .raf-wv-modal")) return;
+    e.preventDefault(); e.stopPropagation();
+    hub.close();
+  };
+  window.addEventListener("keydown", onKey, true);
   window.addEventListener("resize", hub.placeThumbs);
-  hub.offChange = () => { offs.forEach((f) => typeof f === "function" && f()); window.removeEventListener("resize", hub.placeThumbs); };
+  hub.offChange = () => { offs.forEach((f) => typeof f === "function" && f()); window.removeEventListener("keydown", onKey, true); window.removeEventListener("resize", hub.placeThumbs); };
 };
 
 hub.close = () => {
@@ -93,6 +99,7 @@ const HUB_TABS = [
 
 hub.render = () => {
   clearInterval(hub.timer);
+  if (!hub.el) return;
   // Перерисовка той же вкладки не должна отматывать её наверх
   const scroller = () => hub.body.querySelector(".raf-hub-scroll, .raf-list");
   const old = scroller();
@@ -187,16 +194,7 @@ function inspector(id) {
   if (d.panel && !tab && on) {
     try { panel = d.panel(p.ctx); } catch (e) { panel = h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message); }
   }
-  // Единственный ползунок показываем крупно: это и есть весь плагин
-  let rows = null;
-  if (shown.length === 1 && shown[0].type === "slider") {
-    const s = shown[0], f = s.format || ((v) => v);
-    const big = h("div", { class: "raf-big" }, f(p.ctx.get(s.key)));
-    rows = h("div", { class: "raf-hero" }, h("div", { class: "raf-setting-label" }, s.label), big,
-      ui.slider({ min: s.min, max: s.max, step: s.step || 1, value: p.ctx.get(s.key), format: f, onInput: (v) => { big.textContent = f(v); s.live !== false && p.ctx.set(s.key, v); }, onChange: (v) => p.ctx.set(s.key, v) }),
-      h("div", { class: "raf-hero-ends" }, h("span", null, f(s.min)), h("span", null, f(s.max))),
-      s.hint ? h("div", { class: "raf-setting-hint" }, s.hint) : null);
-  } else if (shown.length) rows = h("div", { class: "raf-group" }, shown.map((s) => ui.settingRow(p.ctx, s)));
+  const rows = shown.length ? h("div", { class: "raf-group" }, shown.map((s) => ui.settingRow(p.ctx, s))) : null;
   return [
     h("div", { class: "raf-detail-head" }, h("div", { class: "raf-detail-title" }, h("h1", null, d.name), pluginSwitch(p)), h("p", null, d.description || "")),
     p.status === "error" ? h("p", { class: "raf-detail-error" }, statusText(p)) : null,
@@ -248,7 +246,8 @@ function installSection() {
   const install = (code, source, nameHint) => {
     const m = code.match(/id\s*:\s*["'`]([\w.-]+)["'`]/);
     const id = (m && m[1]) || nameHint.replace(/\W+/g, "-").toLowerCase();
-    plugins.installUser({ id, name: nameHint, source, code, installedAt: Date.now() });
+    try { plugins.installUser({ id, name: nameHint, source, code, installedAt: Date.now() }); }
+    catch (e) { return R.toast("Не установлен: " + e.message, { kind: "err" }); }
     R.toast(`Плагин «${id}» установлен`, { kind: "ok" });
     hub.render();
   };
@@ -258,7 +257,7 @@ function installSection() {
     install(await f.text(), "file", f.name.replace(/\.js$/, ""));
   });
   return h("section", { class: "raf-section" },
-    h("p", { class: "raf-muted" }, "Плагин — это обычный JS-файл, который вызывает Rafferty.plugins.define({...}). Устанавливайте только то, чему доверяете: плагин работает внутри Spotify с вашим аккаунтом."),
+    h("p", { class: "raf-muted" }, "Плагином может быть любой JavaScript-файл, который вызывает Rafferty.plugins.define. Устанавливайте только то, чему доверяете: плагин получает доступ к вашему Spotify."),
     h("div", { class: "raf-row" },
       url,
       ui.button("По ссылке", async () => {
@@ -278,7 +277,7 @@ function catalogSection() {
   const url = settings.get("catalog-url", "");
   if (!url) return null;
   const box = h("div", { class: "raf-grid" }, h("div", { class: "raf-empty" }, "Загружаю каталог…"));
-  fetch(url).then((r) => r.json()).then((items) => {
+  fetch(url).then((r) => { if (!/^https:/.test(r.url)) throw new Error("нужен адрес https"); return r.json(); }).then((items) => {
     box.replaceChildren(...items.map((it) => h("article", { class: "raf-card" },
       h("div", { class: "raf-card-head" }, h("div", { class: "raf-card-icon" }, icon(it.icon || "puzzle", 22)),
         h("div", { class: "raf-card-title" }, h("div", { class: "raf-card-name" }, it.name), h("div", { class: "raf-card-status" }, it.author ? "от " + it.author : ""))),
@@ -286,7 +285,10 @@ function catalogSection() {
       h("div", { class: "raf-card-foot" }, h("span", { class: "raf-grow" }),
         ui.button("Установить", async () => {
           try {
-            const code = await (await fetch(it.url)).text();
+            if (!/^https:\/\//.test(it.url)) throw new Error("ссылка не https");
+            const r = await fetch(it.url);
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            const code = await r.text();
             plugins.installUser({ id: it.id, name: it.name, source: it.url, code, installedAt: Date.now() });
             R.toast(`«${it.name}» установлен`, { kind: "ok" });
             hub.render();
@@ -465,11 +467,16 @@ function pageSettings() {
     h("section", { class: "raf-section" }, h("h2", null, "Резервная копия"),
       h("div", { class: "raf-row" },
         ui.button("Скопировать настройки", async () => {
-          await navigator.clipboard.writeText(JSON.stringify(settings.exportAll()));
-          R.toast("Настройки скопированы в буфер обмена", { kind: "ok" });
+          try { await navigator.clipboard.writeText(JSON.stringify(settings.exportAll())); R.toast("Настройки скопированы в буфер обмена", { kind: "ok" }); }
+          catch { io.value = JSON.stringify(settings.exportAll()); io.select(); R.toast("Скопируйте копию из поля"); }
         }, { iconName: "file" }),
         ui.button("Импортировать", () => {
-          try { settings.importAll(JSON.parse(io.value)); R.toast("Импортировано, перезапускаю…", { kind: "ok" }); setTimeout(() => location.reload(), 800); }
+          try {
+            const copy = JSON.parse(io.value);
+            // Сторонние плагины — это чужой код: в чужой копии они могут оказаться без ведома владельца
+            const extra = JSON.parse(copy["rafferty:user-plugins"] || "[]");
+            if (extra.length && !confirm(`В копии есть сторонние плагины: ${extra.map((x) => x.name || x.id).join(", ")}. Они получат доступ к вашему Spotify. Установить их?`)) delete copy["rafferty:user-plugins"];
+            settings.importAll(copy); R.toast("Импортировано, перезапускаю…", { kind: "ok" }); setTimeout(() => location.reload(), 800); }
           catch { R.toast("Это не похоже на резервную копию Rafferty", { kind: "err" }); }
         })),
       io),
@@ -502,6 +509,7 @@ function hotkeysBox() {
         btn.classList.add("is-listening");
         R.hotkeyPaused = true;
         const off = (e) => {
+          if (!box.isConnected) return stop();   // меню закрыли, не дождавшись сочетания
           e.preventDefault(); e.stopPropagation();
           if (e.key === "Escape") return paint();
           if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.shiftKey) { R.setHotkey(k.id, ""); return paint(); }

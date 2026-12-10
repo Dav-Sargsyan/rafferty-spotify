@@ -6,7 +6,7 @@ plugins.define({
   category: "tools",
   icon: "moon",
   tags: ["таймер", "затухание"],
-  description: "Остановит музыку через выбранное время или в конце текущего трека. Последние 20 секунд громкость плавно уходит в ноль, а после паузы возвращается на место.",
+  description: "Останавливает музыку через выбранное время или в конце трека. Громкость перед этим плавно убавляется.",
   settings: [{ key: "fade", type: "toggle", label: "Плавное затухание", default: true }],
 
   start(ctx) {
@@ -18,6 +18,9 @@ plugins.define({
     const clear = () => {
       clearTimeout(st.timer);
       clearInterval(st.fading);
+      // Отменили во время затухания: громкость возвращается
+      if (st.volume != null && pb) pb.setVolume(st.volume);
+      st.volume = null;
       st.endAt = 0;
       st.endOfTrack = false;
       notify();
@@ -26,6 +29,7 @@ plugins.define({
     const stop = async () => {
       const vol = pb ? Number(await pb.getVolume()) : null;
       if (ctx.get("fade") && pb && vol > 0) {
+        st.volume = vol;
         await new Promise((res) => {
           let step = 0;
           st.fading = setInterval(() => {
@@ -36,6 +40,7 @@ plugins.define({
         });
       }
       await player.api.pause();
+      st.volume = null;
       if (pb && Number.isFinite(vol)) setTimeout(() => pb.setVolume(vol), 400);
       clear();
       R.toast("Таймер сна: спокойной ночи", { ms: 4000 });
@@ -71,6 +76,7 @@ plugins.define({
         label.textContent = st.endOfTrack ? "Остановлю в конце трека" : st.endAt ? `Осталось ~${Math.max(1, Math.round((st.endAt - Date.now()) / 60000))} мин` : "Таймер не запущен";
       };
       paint();
+      listeners.clear();
       listeners.add(paint);
       return h("div", { class: "raf-section" },
         label,

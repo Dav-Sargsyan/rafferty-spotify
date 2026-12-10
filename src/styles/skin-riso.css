@@ -10,9 +10,9 @@ html[data-raf-skin="riso"] #global-nav-bar button { color: #fff !important; back
 html[data-raf-skin="riso"] #global-nav-bar [role="search"], html[data-raf-skin="riso"] #global-nav-bar input { background: #fff !important; color: var(--rs-blue) !important; border-radius: 0 !important; box-shadow: none !important; }
 html[data-raf-skin="riso"] #global-nav-bar [role="search"] button { color: var(--rs-blue) !important; }
 html[data-raf-skin="riso"] .raf-brand .raf-wordmark { -webkit-text-fill-color: #fff; background: none; filter: none !important; }
-html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id, html[data-raf-skin="riso"] #main-view, html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child { border-radius: 0; background: var(--rs-paper) !important; }
+html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id, html[data-raf-skin="riso"] #main-view, html[data-raf-skin="riso"] [data-raf-el="side"]:not(#_) { border-radius: 0; background: var(--rs-paper) !important; }
 html[data-raf-skin="riso"] :is(#Desktop_LeftSidebar_Id :is(nav > div, .YourLibraryX), #Desktop_PanelContainer_Id, #Desktop_PanelContainer_Id > div) { background: transparent !important; border-radius: 0; }
-html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child { background: color-mix(in srgb, var(--rs-pink) 16%, var(--rs-paper)) !important; }
+html[data-raf-skin="riso"] [data-raf-el="side"]:not(#_) { background: color-mix(in srgb, var(--rs-pink) 16%, var(--rs-paper)) !important; }
 html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id { background: color-mix(in srgb, var(--rs-blue) 9%, var(--rs-paper)) !important; }
 html[data-raf-skin="riso"] #main-view main div[style*="background-color"], html[data-raf-skin="riso"] #main-view div[style*="--background-base"]:empty { background: none !important; }
 html[data-raf-skin="riso"] #main-view [data-testid="topbar"] > div:first-child { background: var(--rs-paper) !important; }
@@ -22,6 +22,7 @@ html[data-raf-skin="riso"] #main-view h1 { font-family: var(--rs-head) !importan
 html[data-raf-skin="riso"] #main h2, html[data-raf-skin="riso"] #main h2 * { font-family: var(--rs-head) !important; font-size: 1.9rem !important; color: var(--rs-blue) !important; letter-spacing: -0.015em !important; }
 /* Обложки: одна краска, под мышью — все */
 html[data-raf-skin="riso"] :is(#main-view, #Desktop_LeftSidebar_Id) img { border-radius: 0 !important; filter: grayscale(1) contrast(1.25) brightness(1.1); mix-blend-mode: multiply; transition: filter 0.25s; }
+html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id div:has(> img) { background-color: #fff !important; }
 html[data-raf-skin="riso"] #main-view :is([data-encore-id="card"], [data-testid="tracklist-row"], [data-testid="entity-header"] > div):hover img, html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id [data-encore-id="listRow"]:hover img { filter: none; mix-blend-mode: normal; }
 html[data-raf-skin="riso"] #main-view :is(div[style*="--card-color"], [data-testid="playlist-image"], [data-testid="album-image"]) { background: color-mix(in srgb, var(--rs-blue) 55%, #fff) !important; border-radius: 0 !important; box-shadow: 7px 7px 0 var(--rs-pink); }
 html[data-raf-skin="riso"] #main-view [data-encore-id="card"] * { border-radius: 0 !important; }
@@ -32,11 +33,11 @@ html[data-raf-skin="riso"] [data-encore-id="buttonPrimary"] > span { background:
 html[data-raf-skin="riso"] [data-encore-id="chip"] > span { background: transparent !important; color: var(--rs-blue) !important; box-shadow: inset 0 0 0 2px var(--rs-blue); border-radius: 0; }
 html[data-raf-skin="riso"] [data-encore-id="chip"][aria-checked="true"] > span { background: var(--rs-blue) !important; color: #fff !important; }
 /* Плеер */
-html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) { background: var(--rs-pink); margin: 0; padding: 4px 12px; }
+html[data-raf-skin="riso"] [data-raf-el="bar"]:not(#_) { background: var(--rs-pink); margin: 0; padding: 4px 12px; }
 html[data-raf-skin="riso"] [data-testid="now-playing-bar"] { background: none !important; --text-base: var(--rs-ink) !important; --text-subdued: var(--rs-ink) !important; --text-bright-accent: var(--rs-ink) !important; --essential-base: var(--rs-ink) !important; --essential-subdued: var(--rs-ink) !important; --essential-bright-accent: var(--rs-ink) !important; --decorative-subdued: rgba(20, 37, 110, 0.25) !important; --background-tinted-base: rgba(20, 37, 110, 0.25) !important; }
 html[data-raf-skin="riso"] [data-testid="now-playing-bar"] :is(button, a, .raf-volpct, .raf-boost-chip, .raf-np-btn) { color: var(--rs-ink) !important; }
 html[data-raf-skin="riso"] [data-testid="control-button-playpause"] > span { background: var(--rs-ink) !important; color: #fff !important; }
 html[data-raf-skin="riso"] [data-testid="progress-bar"] { --fg-color: var(--rs-ink) !important; --bg-color: rgba(20, 37, 110, 0.28) !important; }
 html[data-raf-skin="riso"] [data-testid="now-playing-bar"] img { border-radius: 0 !important; }
 html[data-raf-skin="riso"] #main-view main section > div { background-color: transparent !important; }
-html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child * { border-radius: 0; }
+html[data-raf-skin="riso"] [data-raf-el="side"]:not(#_) * { border-radius: 0; }

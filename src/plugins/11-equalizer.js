@@ -22,7 +22,7 @@ plugins.define({
   category: "sound",
   icon: "volume",
   tags: ["эквалайзер", "eq", "бас", "8d", "реверб"],
-  description: "10 полос, пресеты, усилитель баса, реверберация и 8D-звук. Вкладка «Эквалайзер» в меню Rafferty, Ctrl+Shift+E. Работает через аудиомодуль, как Sound Booster.",
+  description: "Десять полос, готовые пресеты, усиление баса, реверберация и 8D-звук.",
   settings: [],
 
   start(ctx) {
@@ -61,7 +61,7 @@ plugins.define({
       const v = val();
       statusEl.className = "raf-eq-status" + (st.online === false ? " is-bad" : "");
       statusEl.textContent = st.online === false
-        ? "Аудиомодуль не отвечает, эквалайзер не слышно. Обычно он стартует сам с Windows; если нет — переустановите Rafferty."
+        ? "Звуковой модуль Rafferty не отвечает, эквалайзер не слышно. Если не заработает после перезагрузки, переустановите Rafferty."
         : v.on ? "Эквалайзер включён" : "Выключен: звук идёт как есть";
     };
 

@@ -33,18 +33,35 @@ class Emitter {
 const bus = (R.bus = new Emitter());
 
 // ---------- Настройки (localStorage, ключи rafferty:*) ----------
+// Разобранные значения держим в памяти: настройки читаются очень часто (в том числе на каждое
+// изменение страницы), а среди них есть большие: статистика, картинка фона.
+// Прочитанный объект общий: изменили его — сохраните через set.
+const settingsCache = new Map();
+let storageWarned = false;
 const settings = (R.settings = {
   get(k, d) {
+    if (settingsCache.has(k)) return settingsCache.get(k);
     try {
-      const v = localStorage.getItem("rafferty:" + k);
-      return v === null ? d : JSON.parse(v);
+      const raw = localStorage.getItem("rafferty:" + k);
+      if (raw === null) return d;
+      const v = JSON.parse(raw);
+      settingsCache.set(k, v);
+      return v;
     } catch { return d; }
   },
   set(k, v) {
-    try { localStorage.setItem("rafferty:" + k, JSON.stringify(v)); } catch {}
+    if (v === undefined) { settings.remove(k); bus.emit("setting:" + k, v); return; }
+    settingsCache.set(k, v);
+    try { localStorage.setItem("rafferty:" + k, JSON.stringify(v)); }
+    catch (e) {
+      // Место в хранилище Spotify кончилось: настройка доживёт только до перезапуска
+      warn("не сохранилось:", k, e);
+      if (!storageWarned && R.toast) { storageWarned = true; R.toast("Не хватает места для настроек. Уменьшите картинку фона или очистите статистику", { kind: "err", ms: 8000 }); }
+    }
     bus.emit("setting:" + k, v);
   },
   remove(k) {
+    settingsCache.delete(k);
     try { localStorage.removeItem("rafferty:" + k); } catch {}
   },
   on(k, f) { return bus.on("setting:" + k, f); },
@@ -57,7 +74,12 @@ const settings = (R.settings = {
     return out;
   },
   importAll(obj) {
-    for (const k of Object.keys(obj)) if (k.startsWith("rafferty:")) localStorage.setItem(k, obj[k]);
+    if (!obj || typeof obj !== "object") throw new Error("не резервная копия");
+    const keys = Object.keys(obj).filter((k) => k.startsWith("rafferty:") && typeof obj[k] === "string");
+    if (!keys.length) throw new Error("не резервная копия");
+    for (const k of keys) JSON.parse(obj[k]);   // испорченную копию не применяем даже частично
+    for (const k of keys) localStorage.setItem(k, obj[k]);
+    settingsCache.clear();
   },
   reset() {
     const keys = [];
@@ -66,6 +88,7 @@ const settings = (R.settings = {
       if (k && k.startsWith("rafferty:")) keys.push(k);
     }
     keys.forEach((k) => localStorage.removeItem(k));
+    settingsCache.clear();
   },
 });
 
@@ -122,6 +145,24 @@ const color = (R.color = {
     return { vibrant: color.rgbToHex(best || [167, 139, 250]), average: color.rgbToHex(avg.map((v) => v / n)) };
   },
 });
+
+// Размытая обложка одним готовым рисунком. CSS-фильтр blur на весь экран видеокарта
+// пересчитывает в каждом кадре, а здесь размытие делается один раз на песню.
+// size — сторона картинки на экране, blur — размытие в пикселях экрана.
+R.softCover = async (url, cv, { blur = 90, saturate = 1.7, brightness = 0.62, size = 2400 } = {}) => {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.decoding = "async";
+  img.src = url;
+  await img.decode();
+  const n = blur ? Math.round(clamp((6 * size) / blur, 64, 640)) : 640;
+  const b = (blur * n) / size, pad = b * 2;
+  cv.width = cv.height = n;
+  const g = cv.getContext("2d");
+  g.filter = `blur(${b.toFixed(2)}px) saturate(${saturate}) brightness(${brightness})`;
+  g.drawImage(img, -pad, -pad, n + pad * 2, n + pad * 2);
+  return cv;
+};
 
 // Картинка Spotify: spotify:image:ID -> https://i.scdn.co/image/ID
 R.imageUrl = (item, prefer = "xlarge") => {

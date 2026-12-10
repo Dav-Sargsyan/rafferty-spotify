@@ -5,7 +5,7 @@ plugins.define({
   name: "Чистка плейлистов",
   category: "tools",
   icon: "broom",
-  description: "Находит в плейлисте одинаковые песни и те, что больше нельзя послушать. Вы отмечаете, что убрать, и подтверждаете: сам плагин ничего не удаляет.",
+  description: "Находит в плейлистах повторы и недоступные песни. Что из найденного удалить, решаете вы.",
   settings: [],
 
   start(ctx) {
@@ -74,7 +74,7 @@ plugins.define({
         }, { kind: "danger", iconName: "trash" });
         const label = () => { del.lastChild.textContent = !chosen.size ? "Ничего не отмечено" : armed ? `Точно убрать ${chosen.size} из «${name}»? Нажмите ещё раз` : `Убрать отмеченные: ${chosen.size}`; };
         const group = (title, list) => list.length ? h("div", null, h("h2", { style: { fontSize: "20px", margin: "8px 0" } }, `${title}: ${list.length}`),
-          list.slice(0, 200).map((t) => {
+          list.map((t) => {
             const box = h("input", { type: "checkbox" });
             box.checked = chosen.has(t);
             box.addEventListener("change", () => { box.checked ? chosen.add(t) : chosen.delete(t); armed = false; label(); });

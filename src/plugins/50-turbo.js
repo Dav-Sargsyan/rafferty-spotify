@@ -7,10 +7,10 @@ plugins.define({
   icon: "bolt",
   tags: ["скорость", "без лагов"],
   enabledByDefault: true,
-  description: "Делает Spotify отзывчивее на слабых и загруженных компьютерах: отключает фоновые видео-обложки (Canvas) и автоплей видео, по желанию убирает размытия и анимации. Счётчик подвисаний во вкладке «Состояние» покажет разницу.",
+  description: "Ускоряет Spotify на слабых компьютерах. Отключает видео на обложках, а при желании ещё размытия и анимации.",
   settings: [
-    { key: "noVideo", type: "toggle", label: "Без видео-обложек и автоплея видео", default: true, hint: "Самое тяжёлое в интерфейсе: зацикленные видео в панели «Сейчас играет» и на главной" },
-    { key: "noBlur", type: "toggle", label: "Без размытий", default: false, hint: "Убирает backdrop-filter и размытые фоны" },
+    { key: "noVideo", type: "toggle", label: "Без видео-обложек и автоплея видео", default: true, hint: "Зацикленные видео в панели «Сейчас играет» и на главной нагружают компьютер сильнее всего" },
+    { key: "noBlur", type: "toggle", label: "Без размытий", default: false, hint: "Убирает размытые фоны окон и панелей" },
     { key: "noAnim", type: "toggle", label: "Без анимаций", default: false, hint: "Мгновенные переходы и наведение" },
   ],
 
@@ -39,15 +39,18 @@ plugins.define({
   },
 
   start(ctx) {
-    if (!ctx.get("noVideo")) return;
     // Видео, которые всё же успели появиться, ставим на паузу (один раз на элемент)
     const seen = new WeakSet();
-    ctx.watch('[data-testid="video-player-npv"] video, [data-testid="canvas-image-container"] video', () => {
-      for (const v of document.querySelectorAll('[data-testid="video-player-npv"] video, [data-testid="canvas-image-container"] video')) {
+    const VIDEO = '[data-testid="video-player-npv"] video, [data-testid="canvas-image-container"] video';
+    const pauseAll = () => {
+      if (!ctx.get("noVideo")) return;
+      for (const v of document.querySelectorAll(VIDEO)) {
         if (seen.has(v)) continue;
         seen.add(v);
         try { v.pause(); v.removeAttribute("autoplay"); v.preload = "none"; } catch {}
       }
-    });
+    };
+    ctx.watch(VIDEO, pauseAll);
+    ctx.onSetting("noVideo", pauseAll);
   },
 });

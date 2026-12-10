@@ -28,22 +28,24 @@ function findPlatform() {
   return null;
 }
 
-let registrySymbols = null;
+let registrySymbols = null, registrySize = 0;
 const services = new Map();
 
 R.svc = (name) => {
-  if (services.has(name)) return services.get(name);
+  if (services.get(name)) return services.get(name);
   const p = R.platform;
   if (!p) return null;
   const reg = p.getRegistry();
-  if (!registrySymbols) {
+  if (!registrySymbols || (!registrySymbols.has(name) && reg._map.size !== registrySize)) {
     registrySymbols = new Map();
+    registrySize = reg._map.size;
     for (const [k] of reg._map.entries()) if (typeof k === "symbol" && k.description) registrySymbols.set(k.description, k);
   }
   const sym = registrySymbols.get(name);
   let inst = null;
   if (sym) { try { inst = reg.resolve(sym); } catch (e) { warn(`сервис ${name}:`, e); } }
-  services.set(name, inst);
+  // Неудачу не запоминаем: сервис мог просто ещё не появиться
+  if (inst) services.set(name, inst);
   return inst;
 };
 R.serviceNames = () => (registrySymbols ? [...registrySymbols.keys()].sort() : []);
@@ -63,6 +65,9 @@ R.waitForPlatform = async () => {
 
 // Запросы к API Spotify от имени пользователя (токен клиента)
 R.spotifyFetch = async (url, opts = {}) => {
+  // Токен входа уходит только на серверы Spotify и только по https
+  const u = new URL(url);
+  if (u.protocol !== "https:" || !/(^|\.)spotify\.com$/.test(u.hostname)) throw new Error("адрес не Spotify: " + u.hostname);
   const auth = R.svc("AuthorizationAPI");
   const token = auth && auth.getState().token && auth.getState().token.accessToken;
   const headers = Object.assign(

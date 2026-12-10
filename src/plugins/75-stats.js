@@ -7,13 +7,18 @@ plugins.define({
   category: "tools",
   icon: "chart",
   tags: ["итоги", "топ", "история"],
-  description: "Ваши итоги, как в SoundCloud «Итоги» и Spotify Wrapped, только всегда: сколько часов вы слушали, топ треков и исполнителей за неделю, месяц и всё время, график по дням. Хранится только у вас.",
+  description: "Считает, сколько музыки вы слушаете, и показывает любимые треки и исполнителей за неделю, месяц и всё время. Данные хранятся только на вашем компьютере.",
   settings: [],
 
   start(ctx) {
-    const MAX_PLAYS = 12000;
-    const plays = () => ctx.get("plays") || [];          // [{u, t, ms}]
-    const meta = () => ctx.get("meta") || {};            // u → {n, a, au, img}
+    const MAX_PLAYS = 8000;
+    // Журнал держим в памяти, на диск пишем в свободный момент: запись большого журнала
+    // прямо при смене песни давала бы заметную заминку
+    let P = null, M = null, saveT = 0;
+    const plays = () => P || (P = ctx.get("plays") || []);          // [{u, t, ms}]
+    const meta = () => M || (M = ctx.get("meta") || {});            // u → {n, a, au, img}
+    const save = () => { clearTimeout(saveT); saveT = 0; if (M) ctx.set("meta", M); if (P) ctx.set("plays", P); };
+    const saveSoon = () => { if (!saveT) saveT = setTimeout(() => requestIdleCallback(() => { if (saveT) save(); }, { timeout: 5000 }), 2000); };
 
     let cur = null;          // { item, start, ms }
     let since = 0;           // начало текущего отрезка воспроизведения
@@ -31,9 +36,13 @@ plugins.define({
         m[it.uri] = { n: it.name, a: player.artists(it), au: a0.uri || "", an: a0.name || "", img: R.imageUrl(it, "small") || "" };
         const p = plays();
         p.push({ u: it.uri, t: cur.start, ms: Math.min(cur.ms, dur || cur.ms) });
-        if (p.length > MAX_PLAYS) p.splice(0, p.length - MAX_PLAYS);
-        ctx.set("meta", m);
-        ctx.set("plays", p);
+        if (p.length > MAX_PLAYS) {
+          // Заодно забываем песни, которых в журнале больше нет
+          p.splice(0, p.length - MAX_PLAYS);
+          const used = new Set(p.map((x) => x.u));
+          for (const u of Object.keys(m)) if (!used.has(u)) delete m[u];
+        }
+        saveSoon();
       }
       cur = null;
     };
@@ -46,8 +55,8 @@ plugins.define({
     };
     ctx.on(player, "songchange", () => { commit(); begin(); });
     ctx.on(player, "playpause", (s) => { if (s.isPaused) { flush(); since = 0; } else if (cur) since = now(); });
-    ctx.listen(window, "beforeunload", commit);
-    ctx.onStop(commit);
+    ctx.listen(window, "beforeunload", () => { commit(); save(); });
+    ctx.onStop(() => { commit(); save(); });
     begin();
 
     // ----- итоги -----
@@ -124,7 +133,7 @@ plugins.define({
                 h("i"), h("div", null, a.name, h("small", null, fmtH(a.ms))), h("em", null, "×" + a.c))))))
             : h("div", { class: "raf-setting-hint" }, "Пока пусто. Трек засчитывается, когда вы переключаете его, если он сыграл 30 секунд или половину длины."),
           h("div", { class: "raf-row", style: { marginTop: "14px" } },
-            ui.button("Очистить статистику", () => { if (confirm("Удалить всю статистику прослушиваний?")) { ctx.set("plays", []); ctx.set("meta", {}); paint(); } }, { kind: "danger", iconName: "trash" })));
+            ui.button("Очистить статистику", () => { if (confirm("Удалить всю статистику прослушиваний?")) { P = []; M = {}; save(); paint(); } }, { kind: "danger", iconName: "trash" })));
       };
       paint();
       return box;

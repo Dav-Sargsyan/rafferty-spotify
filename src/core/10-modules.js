@@ -68,8 +68,10 @@ modules.find = (pred) => {
 // Запросы GraphQL клиента Spotify (поиск и др.): определения берём из самого клиента,
 // поэтому хеши запросов всегда совпадают с версией Spotify
 const gqlDefs = new Map();
+const gqlMissing = new Map();   // имя → когда искали: полный поиск дорогой, повторяем не чаще раза в 5 минут
 R.gqlDef = (name) => {
   if (gqlDefs.get(name)) return gqlDefs.get(name);
+  if (performance.now() - (gqlMissing.get(name) ?? -1e9) < 300000) return null;
   let def = modules.find((e) => e.name === name && typeof e.sha256Hash === "string" && e.operation === "query");
   if (!def) {
     // В исходнике клиента: new X("searchDesktop","query","<sha256>",null)
@@ -88,6 +90,7 @@ R.gqlDef = (name) => {
 R.gqlDefAsync = async (name) => {
   let def = R.gqlDef(name);
   if (def) return def;
+  if (performance.now() - (gqlMissing.get(name) ?? -1e9) < 300000) return null;
   const files = ["xpui-routes-search.js", ...new Set(performance.getEntriesByType("resource").map((e) => e.name).filter((n) => /\/[\w-]+\.js$/.test(n) && n.startsWith(location.origin)).map((n) => n.split("/").pop()))];
   const re = new RegExp(`"${name}","(query|mutation)","([0-9a-f]{64})"`);
   for (const f of files) {
@@ -97,6 +100,7 @@ R.gqlDefAsync = async (name) => {
       if (m) { def = { name, operation: m[1], sha256Hash: m[2], value: null }; gqlDefs.set(name, def); return def; }
     } catch {}
   }
+  gqlMissing.set(name, performance.now());
   return null;
 };
 R.gql = async (name, vars) => {
