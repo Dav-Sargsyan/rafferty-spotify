@@ -1,0 +1,42 @@
+/* ===== Ризограф: светлая печать в две краски, обложки проявляются под мышью ===== */
+html[data-raf-skin="riso"] { --rs-paper: #f3f4f6; --rs-blue: #1f3fbf; --rs-ink: #14256e; --rs-pink: #ff3f86; --rs-head: "Bahnschrift Condensed", Bahnschrift, "Arial Narrow", sans-serif; }
+html[data-raf-skin="riso"] #main, html[data-raf-skin="riso"] [data-testid="root"] > div:first-child { background: var(--rs-paper) !important; }
+html[data-raf-skin="riso"] [data-testid="root"] > div:first-child { --panel-gap: 0px !important; padding: 0; gap: 0; }
+/* Зерно бумаги */
+html[data-raf-skin="riso"] body::after { content: ""; position: fixed; inset: 0; z-index: 4000; pointer-events: none; mix-blend-mode: multiply; opacity: 0.5;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .6 0 0 0 .5 -.18'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"); }
+html[data-raf-skin="riso"] #global-nav-bar { background: var(--rs-blue) !important; padding: 0 12px; height: 60px; }
+html[data-raf-skin="riso"] #global-nav-bar button { color: #fff !important; background: transparent !important; }
+html[data-raf-skin="riso"] #global-nav-bar [role="search"], html[data-raf-skin="riso"] #global-nav-bar input { background: #fff !important; color: var(--rs-blue) !important; border-radius: 0 !important; box-shadow: none !important; }
+html[data-raf-skin="riso"] #global-nav-bar [role="search"] button { color: var(--rs-blue) !important; }
+html[data-raf-skin="riso"] .raf-brand .raf-wordmark { -webkit-text-fill-color: #fff; background: none; filter: none !important; }
+html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id, html[data-raf-skin="riso"] #main-view, html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child { border-radius: 0; background: var(--rs-paper) !important; }
+html[data-raf-skin="riso"] :is(#Desktop_LeftSidebar_Id :is(nav > div, .YourLibraryX), #Desktop_PanelContainer_Id, #Desktop_PanelContainer_Id > div) { background: transparent !important; border-radius: 0; }
+html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child { background: color-mix(in srgb, var(--rs-pink) 16%, var(--rs-paper)) !important; }
+html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id { background: color-mix(in srgb, var(--rs-blue) 9%, var(--rs-paper)) !important; }
+html[data-raf-skin="riso"] #main-view main div[style*="background-color"], html[data-raf-skin="riso"] #main-view div[style*="--background-base"]:empty { background: none !important; }
+html[data-raf-skin="riso"] #main-view [data-testid="topbar"] > div:first-child { background: var(--rs-paper) !important; }
+/* Шапка: крупный растр розовым */
+html[data-raf-skin="riso"] #main-view [data-testid="entity-header"] > div:first-child { background: radial-gradient(circle, var(--rs-pink) 0 34%, transparent 36%) 0 0 / 9px 9px !important; -webkit-mask: linear-gradient(200deg, #000 5%, transparent 62%); mask: linear-gradient(200deg, #000 5%, transparent 62%); opacity: 1 !important; }
+html[data-raf-skin="riso"] #main-view h1 { font-family: var(--rs-head) !important; font-weight: 700 !important; letter-spacing: -0.02em !important; color: var(--rs-blue) !important; text-shadow: 4px 3px 0 color-mix(in srgb, var(--rs-pink) 60%, transparent); }
+html[data-raf-skin="riso"] #main h2, html[data-raf-skin="riso"] #main h2 * { font-family: var(--rs-head) !important; font-size: 1.9rem !important; color: var(--rs-blue) !important; letter-spacing: -0.015em !important; }
+/* Обложки: одна краска, под мышью — все */
+html[data-raf-skin="riso"] :is(#main-view, #Desktop_LeftSidebar_Id) img { border-radius: 0 !important; filter: grayscale(1) contrast(1.25) brightness(1.1); mix-blend-mode: multiply; transition: filter 0.25s; }
+html[data-raf-skin="riso"] #main-view :is([data-encore-id="card"], [data-testid="tracklist-row"], [data-testid="entity-header"] > div):hover img, html[data-raf-skin="riso"] #Desktop_LeftSidebar_Id [data-encore-id="listRow"]:hover img { filter: none; mix-blend-mode: normal; }
+html[data-raf-skin="riso"] #main-view :is(div[style*="--card-color"], [data-testid="playlist-image"], [data-testid="album-image"]) { background: color-mix(in srgb, var(--rs-blue) 55%, #fff) !important; border-radius: 0 !important; box-shadow: 7px 7px 0 var(--rs-pink); }
+html[data-raf-skin="riso"] #main-view [data-encore-id="card"] * { border-radius: 0 !important; }
+html[data-raf-skin="riso"] div:has(> [data-testid="shortcut-background"]) { background: color-mix(in srgb, var(--rs-blue) 14%, #fff); border-radius: 0; }
+html[data-raf-skin="riso"] [data-testid="shortcut-background"] { background: none !important; }
+html[data-raf-skin="riso"] [data-testid="tracklist-row"]:hover { background: color-mix(in srgb, var(--rs-pink) 24%, transparent) !important; }
+html[data-raf-skin="riso"] [data-encore-id="buttonPrimary"] > span { background: var(--rs-pink) !important; color: #fff !important; }
+html[data-raf-skin="riso"] [data-encore-id="chip"] > span { background: transparent !important; color: var(--rs-blue) !important; box-shadow: inset 0 0 0 2px var(--rs-blue); border-radius: 0; }
+html[data-raf-skin="riso"] [data-encore-id="chip"][aria-checked="true"] > span { background: var(--rs-blue) !important; color: #fff !important; }
+/* Плеер */
+html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) { background: var(--rs-pink); margin: 0; padding: 4px 12px; }
+html[data-raf-skin="riso"] [data-testid="now-playing-bar"] { background: none !important; --text-base: var(--rs-ink) !important; --text-subdued: var(--rs-ink) !important; --text-bright-accent: var(--rs-ink) !important; --essential-base: var(--rs-ink) !important; --essential-subdued: var(--rs-ink) !important; --essential-bright-accent: var(--rs-ink) !important; --decorative-subdued: rgba(20, 37, 110, 0.25) !important; --background-tinted-base: rgba(20, 37, 110, 0.25) !important; }
+html[data-raf-skin="riso"] [data-testid="now-playing-bar"] :is(button, a, .raf-volpct, .raf-boost-chip, .raf-np-btn) { color: var(--rs-ink) !important; }
+html[data-raf-skin="riso"] [data-testid="control-button-playpause"] > span { background: var(--rs-ink) !important; color: #fff !important; }
+html[data-raf-skin="riso"] [data-testid="progress-bar"] { --fg-color: var(--rs-ink) !important; --bg-color: rgba(20, 37, 110, 0.28) !important; }
+html[data-raf-skin="riso"] [data-testid="now-playing-bar"] img { border-radius: 0 !important; }
+html[data-raf-skin="riso"] #main-view main section > div { background-color: transparent !important; }
+html[data-raf-skin="riso"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child * { border-radius: 0; }

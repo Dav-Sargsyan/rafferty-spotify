@@ -1,0 +1,54 @@
+/* ===== Остров: плеер парит над страницей, фон — обложка трека ===== */
+html[data-raf-skin="island"] body::before {
+  content: ""; position: fixed; inset: -140px; z-index: 0; pointer-events: none;
+  background: var(--raf-cover-url, none) center / cover no-repeat, #15131c;
+  filter: blur(70px) saturate(1.6) brightness(0.5);
+  transform: translateZ(0);
+}
+html[data-raf-skin="island"][data-raf-wall] body::before { filter: none; }
+html[data-raf-skin="island"] #main { position: relative; z-index: 0; background: transparent !important; }
+html[data-raf-skin="island"] [data-testid="root"] > div:first-child { background: transparent; --panel-gap: 10px !important; }
+html[data-raf-skin="island"] #global-nav-bar,
+html[data-raf-skin="island"] #main-view,
+html[data-raf-skin="island"] #main-view main div[style*="background-color"] { background: transparent !important; }
+html[data-raf-skin="island"] #main-view { border-radius: 26px; }
+html[data-raf-skin="island"] #main-view [data-testid="entity-header"] > div:first-child,
+html[data-raf-skin="island"] #main-view div[style*="--background-base"]:empty { background: none !important; }
+html[data-raf-skin="island"] #main-view [data-testid="topbar"] > div:first-child { background: rgba(16, 14, 22, 0.72) !important; backdrop-filter: blur(24px); border-radius: 26px 26px 0 0; }
+html[data-raf-skin="island"] #main-view [data-testid="entity-header"] h1 { font-weight: 900; letter-spacing: -0.045em; }
+html[data-raf-skin="island"] [data-testid="entity-header"] img { border-radius: 24px !important; }
+
+/* Панели: матовое стекло */
+html[data-raf-skin="island"] #Desktop_LeftSidebar_Id,
+html[data-raf-skin="island"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child {
+  background: rgba(255, 255, 255, 0.07) !important; border-radius: 26px; overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+html[data-raf-skin="island"] #Desktop_LeftSidebar_Id nav > div, html[data-raf-skin="island"] #Desktop_LeftSidebar_Id .YourLibraryX,
+html[data-raf-skin="island"] #Desktop_PanelContainer_Id,
+html[data-raf-skin="island"] #Desktop_PanelContainer_Id > div { background: transparent !important; }
+html[data-raf-skin="island"] #Desktop_LeftSidebar_Id [role="grid"],
+html[data-raf-skin="island"] #Desktop_PanelContainer_Id [data-overlayscrollbars-viewport] > div { padding-bottom: 104px; }
+html[data-raf-skin="island"] .main-view-container__scroll-node-child { padding-bottom: 110px; }
+html[data-raf-skin="island"] #Desktop_LeftSidebar_Id img { border-radius: 12px !important; }
+html[data-raf-skin="island"] [data-testid="card-image"] { border-radius: 20px !important; }
+html[data-raf-skin="island"] [data-encore-id="card"], html[data-raf-skin="island"] [data-encore-id="listRow"] { border-radius: 18px; }
+html[data-raf-skin="island"] [data-testid="tracklist-row"] { border-radius: 14px; }
+html[data-raf-skin="island"] [data-testid="shortcut-background"] { background: rgba(255, 255, 255, 0.1) !important; border-radius: 14px; }
+
+/* Сам остров */
+html[data-raf-skin="island"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) {
+  grid-row: 3; grid-column: 1 / -1; align-self: end; justify-self: center;
+  width: min(1240px, calc(100% - 40px)); margin: 0 0 14px; padding: 0 22px 0 10px;
+  background: rgba(22, 20, 30, 0.66); border-radius: 999px;
+  backdrop-filter: blur(34px) saturate(1.5);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+html[data-raf-skin="island"] [data-testid="now-playing-bar"] { background: none !important; }
+html[data-raf-skin="island"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"],
+html[data-raf-skin="island"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] * { border-radius: 50% !important; }
+html[data-raf-skin="island"] [data-testid="cover-art-slot"] img { border-radius: 22px !important; }
+html.raf-turbo-noblur[data-raf-skin="island"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) { backdrop-filter: none; background: #1b1924; }
+html.raf-turbo-noblur[data-raf-skin="island"] #main-view [data-testid="topbar"] > div:first-child { backdrop-filter: none; background: #1b1924 !important; }
+html[data-raf-skin="island"] #main-view main section > div { background-color: transparent !important; }
+html[data-raf-skin="island"] #Desktop_PanelContainer_Id section { background-color: rgba(255,255,255,.07) !important; border-radius: 18px; }

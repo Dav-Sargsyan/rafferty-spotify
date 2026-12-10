@@ -19,6 +19,12 @@ const THEMES = [
   { id: "matcha", name: "Matcha", note: "Зелёный чай", bg: "#0f1410", surface: "#1a2219", accent: "#9ccc65", text: "#eef5e9", sub: "#9fb39a" },
   { id: "coffee", name: "Coffee", note: "Кофе с молоком", bg: "#16110d", surface: "#241b15", accent: "#d4a373", text: "#f5ebe0", sub: "#bfa892" },
   { id: "neon", name: "Neon", note: "Киберпанк", bg: "#07070d", surface: "#12121f", accent: "#00f0ff", text: "#eafcff", sub: "#8aa6b3" },
+  // Темы с полем skin меняют не только цвета, но и весь вид Spotify (src/styles/skin-*.css)
+  { id: "island", skin: "island", name: "Остров", note: "Плеер парит над страницей, фон берётся из обложки", bg: "#15131c", surface: "#211e2b", accent: "#ffffff", text: "#ffffff", sub: "#c9c4d6" },
+  { id: "vinyl", skin: "vinyl", name: "Винил", note: "Деревянная дека, обложка крутится как пластинка", bg: "#1c1410", surface: "#2b1f17", accent: "#e8873a", text: "#f7ead8", sub: "#bfa78c" },
+  { id: "win98", skin: "win98", name: "98", note: "Окна, кнопки и панель задач из девяностых", bg: "#ffffff", surface: "#c0c0c0", accent: "#000080", text: "#000000", sub: "#3c3c3c" },
+  { id: "commander", skin: "commander", name: "Командир", note: "Синие панели, рамки и моноширинный текст", bg: "#0000a8", surface: "#000080", accent: "#fcfc54", text: "#54fcfc", sub: "#a8d8e8" },
+  { id: "riso", skin: "riso", name: "Ризограф", note: "Светлая печать в две краски, обложки проявляются под мышью", bg: "#f3f4f6", surface: "#ffffff", accent: "#ff3f86", text: "#14256e", sub: "#43529a" },
   { id: "custom", name: "Своя", note: "Свои цвета: фон, панели, акцент, текст" },
 ];
 
@@ -186,6 +192,8 @@ if (DEV) {
 themes.setWallCover = (url) => {
   if (url === wallCover) return;
   wallCover = url;
+  // Обложка текущего трека для тем, которым она нужна
+  if (url) document.documentElement.style.setProperty("--raf-cover-url", `url("${String(url).replace(/["\\]/g, "")}")`);
   if (themes.look().bgMode === "cover") themes.apply();
 };
 
@@ -219,6 +227,13 @@ themes.apply = (id = themes.currentId()) => {
     const t = coverAccent ? { ...base, accent: coverAccent } : base;
     addStyle("theme", themeCss(t) + lookCss(t, L));
   }
+  const root = document.documentElement;
+  const skin = base.skin || "";
+  skin ? (root.dataset.rafSkin = skin) : delete root.dataset.rafSkin;
+  L.bgMode !== "theme" ? (root.dataset.rafWall = "") : delete root.dataset.rafWall;
+  const light = !!base.bg && color.lum(base.bg) > 0.4;
+  root.toggleAttribute("data-raf-light", light);
+  addStyle("skin", (light ? STYLES.light : "") + (skin ? STYLES["skin-" + skin] || "" : ""));
   addStyle("user-css", L.css || "");
   themes.emit("change", id);
 };

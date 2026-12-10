@@ -1,0 +1,72 @@
+/* ===== Винил: деревянная дека, обложка становится пластинкой ===== */
+html[data-raf-skin="vinyl"] {
+  --vn-wood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='240'%3E%3Cfilter id='w' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .13' numOctaves='5' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 .18 0 0 0 0 .075 0 0 0 0 .03 1.5 0 0 0 -.36'/%3E%3C/filter%3E%3Crect width='900' height='240' fill='%237b4a2a'/%3E%3Crect width='900' height='240' filter='url(%23w)'/%3E%3C/svg%3E");
+  --vn-disc: conic-gradient(from 20deg, rgba(255,255,255,0) 0 8%, rgba(255,255,255,.13) 13%, rgba(255,255,255,0) 19% 58%, rgba(255,255,255,.11) 63%, rgba(255,255,255,0) 69%), repeating-radial-gradient(circle, #1b1917 0 1px, #0d0c0b 1px 3px);
+}
+html[data-raf-skin="vinyl"] [data-testid="root"] > div:first-child { background: var(--vn-wood) center / cover; --panel-gap: 10px !important; }
+html[data-raf-skin="vinyl"] #main { background: #2a180e !important; }
+html[data-raf-skin="vinyl"] #global-nav-bar { background: transparent !important; }
+html[data-raf-skin="vinyl"] #Desktop_LeftSidebar_Id, html[data-raf-skin="vinyl"] #main-view,
+html[data-raf-skin="vinyl"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child {
+  border-radius: 4px; background: #1c1410 !important;
+  box-shadow: inset 0 3px 14px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 220, 180, 0.22);
+}
+html[data-raf-skin="vinyl"] #main-view h1, html[data-raf-skin="vinyl"] #main h2, html[data-raf-skin="vinyl"] #main h2 * { font-family: Georgia, "Times New Roman", serif !important; letter-spacing: -0.01em !important; font-weight: 700 !important; }
+html[data-raf-skin="vinyl"] #global-nav-bar [role="search"] { background: rgba(20, 11, 6, 0.6); border-radius: 999px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6); }
+html[data-raf-skin="vinyl"] #global-nav-bar [role="search"] input { background: transparent !important; box-shadow: none !important; }
+
+/* Дека снизу */
+html[data-raf-skin="vinyl"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) {
+  background: linear-gradient(#d9cfbd, #b9ad97); border-radius: 8px; margin: 0; padding: 0 14px 0 0;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 6px rgba(60, 35, 15, 0.35), 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] {
+  background: none !important;
+  --text-base: #2a1a10 !important; --text-subdued: #5f4c3a !important; --text-bright-accent: #b03a1c !important;
+  --essential-base: #2a1a10 !important; --essential-subdued: #6b5744 !important; --essential-bright-accent: #b03a1c !important;
+  --decorative-base: #2a1a10 !important; --decorative-subdued: rgba(42, 26, 16, 0.22) !important;
+  --background-tinted-base: rgba(42, 26, 16, 0.2) !important;
+}
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] > div { height: 96px; }
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] :is([data-encore-id="buttonTertiary"], .raf-np-btn, a, .raf-volpct, .raf-boost-chip, .raf-trash-btn) { color: #2a1a10 !important; }
+html[data-raf-skin="vinyl"] [data-testid="control-button-playpause"] > span { background: radial-gradient(circle at 35% 30%, #fffdf6, #cdbfa6 60%, #9d8d72) !important; color: #2a1a10 !important; box-shadow: 0 2px 5px rgba(40, 20, 5, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.5); }
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="progress-bar"] { --fg-color: #b03a1c !important; --bg-color: rgba(42, 26, 16, 0.28) !important; }
+
+/* Пластинка в деке */
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="now-playing-widget-v2"] { position: relative; padding-left: 152px; min-height: 96px; align-items: center; }
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] {
+  position: absolute; left: 4px; bottom: 8px; width: 128px; height: 128px; border-radius: 50%;
+  background: var(--vn-disc); box-shadow: 0 0 0 5px #2b221b, 0 0 0 6px #6a5a48, 0 10px 22px rgba(0, 0, 0, 0.6);
+}
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] * { position: static; background: none; box-shadow: none; }
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] img {
+  position: absolute; inset: 26%; width: 48% !important; height: 48% !important; border-radius: 50% !important;
+  -webkit-mask: radial-gradient(circle, transparent 0 4%, #000 4.6%); animation: raf-vn-spin 3.4s linear infinite paused;
+}
+html[data-raf-skin="vinyl"][data-raf-playing] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] img,
+html[data-raf-skin="vinyl"][data-raf-playing] [data-testid="cover-art-slot"] img { animation-play-state: running; }
+@keyframes raf-vn-spin { to { transform: rotate(360deg); } }
+/* Тонарм */
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="now-playing-widget-v2"]::after {
+  content: ""; position: absolute; left: 112px; bottom: 56px; width: 26px; height: 78px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 78'%3E%3Ccircle cx='18' cy='9' r='7.5' fill='%23ded5c6' stroke='%235c4c3b'/%3E%3Ccircle cx='18' cy='9' r='3' fill='%235c4c3b'/%3E%3Cpath d='M18 9 L14 58 L8 66' fill='none' stroke='%23efe8dc' stroke-width='3' stroke-linecap='round'/%3E%3Crect x='2' y='62' width='10' height='13' rx='2' transform='rotate(22 7 68)' fill='%232a2019'/%3E%3C/svg%3E") no-repeat;
+  transform-origin: 18px 9px; transform: rotate(-20deg); transition: transform 0.9s cubic-bezier(0.4, 0, 0.2, 1); filter: drop-shadow(1px 3px 2px rgba(0, 0, 0, 0.5));
+}
+html[data-raf-skin="vinyl"][data-raf-playing] [data-testid="now-playing-bar"] [data-testid="now-playing-widget-v2"]::after { transform: rotate(14deg); }
+
+/* Большая пластинка справа */
+html[data-raf-skin="vinyl"] [data-testid="cover-art-slot"] a { position: relative; display: block; aspect-ratio: 1; border-radius: 50%; background: var(--vn-disc); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.7); }
+html[data-raf-skin="vinyl"] [data-testid="cover-art-slot"] * { background-color: transparent; box-shadow: none; }
+html[data-raf-skin="vinyl"] [data-testid="cover-art-slot"] img { position: absolute; inset: 24%; width: 52% !important; height: 52% !important; border-radius: 50% !important; -webkit-mask: radial-gradient(circle, transparent 0 2.4%, #000 2.8%); animation: raf-vn-spin 3.4s linear infinite paused; }
+
+/* Обложки в шапке — конверты с выглядывающей пластинкой */
+html[data-raf-skin="vinyl"] [data-testid="entity-header"] { isolation: isolate; }
+html[data-raf-skin="vinyl"] [data-testid="entity-header"] img { border-radius: 2px !important; }
+html[data-raf-skin="vinyl"] [data-testid="entity-header"] div:has(> :is([data-testid="playlist-image"], [data-testid="album-image"])) { position: relative; overflow: visible; margin-right: 46px; }
+html[data-raf-skin="vinyl"] [data-testid="entity-header"] div:has(> :is([data-testid="playlist-image"], [data-testid="album-image"]))::before { content: ""; position: absolute; z-index: -1; top: 3%; right: -62px; height: 94%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #1c1410 0 2%, var(--raf-accent) 2.4% 16%, transparent 16.4%), var(--vn-disc); }
+html[data-raf-skin="vinyl"] [data-testid="card-image"], html[data-raf-skin="vinyl"] #Desktop_LeftSidebar_Id img { border-radius: 2px !important; }
+html.raf-turbo-noanim[data-raf-skin="vinyl"] img { animation: none !important; }
+html[data-raf-skin="vinyl"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] svg { display: none; }
+html[data-raf-skin="vinyl"] #Desktop_LeftSidebar_Id [role="grid"] { padding-bottom: 60px; }
+html[data-raf-skin="vinyl"] #Desktop_LeftSidebar_Id nav > div, html[data-raf-skin="vinyl"] #Desktop_LeftSidebar_Id .YourLibraryX { background: transparent !important; }
+html[data-raf-skin="vinyl"] #main-view main section > div { background-color: transparent !important; }

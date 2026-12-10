@@ -1,0 +1,171 @@
+/* ===== Меню Rafferty: педалборд =====
+   Плагины — гитарные педали. Горит лампочка — включено. Цвета свои, от темы Spotify не зависят. */
+.raf-hub {
+  --hb-bg: #17353b; --hb-deep: #102a2f; --hb-line: rgba(226, 238, 220, 0.14); --hb-text: #eff4ea; --hb-sub: #a9c0ba;
+  --raf-accent: #ffb13b; --raf-accent-rgb: 255, 177, 59; --raf-on-accent: #2a1800; --raf-line: var(--hb-line);
+  --hb-display: "Bahnschrift Condensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; opacity: 0; transition: opacity 0.18s; font-family: var(--raf-font);
+}
+.raf-hub.raf-in { opacity: 1; }
+.raf-hub-backdrop { position: absolute; inset: 0; background: rgba(4, 12, 14, 0.7); }
+.raf-hub-window {
+  position: relative; display: flex; flex-direction: column; overflow: hidden; color: var(--hb-text);
+  width: min(1360px, calc(100vw - 40px)); height: min(860px, calc(100vh - 40px));
+  border-radius: 10px; background-color: var(--hb-bg);
+  /* Зерно винилкожи, как на гитарном комбике */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='t' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='turbulence' baseFrequency='.22 .34' numOctaves='3' seed='7' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' surfaceScale='1.1' lighting-color='%23ffffff'%3E%3CfeDistantLight azimuth='235' elevation='58'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.1 0 0 0 1.02'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23t)' opacity='.8'/%3E%3C/svg%3E");
+  box-shadow: 0 0 0 2px #d8d2b4, 0 0 0 5px #0b1d21, 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+.raf-hub button { font-family: var(--raf-font); }
+.raf-hub :focus-visible { outline: 2px solid var(--raf-accent); outline-offset: 2px; }
+
+/* Верхняя строка */
+.raf-hub-top { flex: none; display: flex; align-items: center; gap: 30px; height: 68px; padding: 0 18px 0 28px; border-bottom: 1px solid var(--hb-line); background: var(--hb-deep); }
+.raf-hub-top .raf-wordmark { font-size: 40px; line-height: 1; padding-top: 8px; background: none; color: #f3ecd2; -webkit-text-fill-color: currentColor; }
+.raf-hub-nav { display: flex; align-self: stretch; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.raf-hub-navbtn { position: relative; border: 0; background: none; padding: 0 12px; color: var(--hb-sub); font: 600 15px var(--raf-font); cursor: pointer; white-space: nowrap; }
+.raf-hub-navbtn:hover { color: var(--hb-text); }
+.raf-hub-navbtn.is-active { color: #fff; }
+.raf-hub-navbtn.is-active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 4px; background: var(--raf-accent); }
+.raf-hub-top .raf-iconbtn { margin-left: auto; flex: none; background: none; }
+.raf-hub-top .raf-iconbtn:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* Страница */
+.raf-hub-scroll { flex: 1; min-height: 0; overflow: auto; padding: 26px 28px 40px; }
+.raf-hub-scroll::-webkit-scrollbar, .raf-inspector::-webkit-scrollbar { width: 12px; }
+.raf-hub-scroll::-webkit-scrollbar-thumb, .raf-inspector::-webkit-scrollbar-thumb { background: rgba(226, 238, 220, 0.22); border-radius: 10px; border: 4px solid transparent; background-clip: content-box; }
+.raf-hub .raf-page { max-width: 860px; margin: 0 auto; gap: 34px; }
+.raf-hub .raf-page.is-wide { max-width: none; }
+.raf-hub .raf-section h2, .raf-board-row h2 { margin: 0; font: 600 24px/1.1 var(--hb-display); color: #f3ecd2; }
+.raf-hub .raf-muted, .raf-hub .raf-setting-hint { color: var(--hb-sub); }
+.raf-hub .raf-setting { border-bottom-color: var(--hb-line); }
+.raf-hub .raf-select option { background: var(--hb-deep); }
+.raf-hub .raf-stats { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 24px 18px; }
+.raf-hub .raf-stat { padding: 0; border: 0; background: none; border-radius: 0; }
+.raf-hub .raf-stat b { font: 600 38px/1 var(--hb-display); color: #f3ecd2; }
+.raf-hub .raf-stat span { color: var(--hb-sub); font-size: 13px; }
+
+/* ---------- Педалборд ---------- */
+.raf-board { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+.raf-board-main { overflow: auto; padding: 26px 28px 44px; min-height: 0; }
+.raf-board-main::-webkit-scrollbar { width: 12px; }
+.raf-board-main::-webkit-scrollbar-thumb { background: rgba(226, 238, 220, 0.22); border-radius: 10px; border: 4px solid transparent; background-clip: content-box; }
+.raf-board-row { display: flex; flex-direction: column; gap: 16px; margin-bottom: 38px; }
+.raf-pedals { display: grid; grid-template-columns: repeat(auto-fill, 146px); gap: 24px 30px; }
+
+.raf-pedal { position: relative; width: 146px; height: 206px; cursor: pointer; border-radius: 12px 12px 14px 14px; background: var(--pd); color: var(--pd-ink);
+  display: flex; flex-direction: column; align-items: center; user-select: none;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.32), inset 0 -8px 0 rgba(0, 0, 0, 0.24), inset 2px 0 0 rgba(255, 255, 255, 0.1), inset -2px 0 0 rgba(0, 0, 0, 0.12), 0 10px 18px rgba(0, 0, 0, 0.45); }
+/* Гнёзда по бокам и провод между соседними педалями */
+.raf-pedal::before, .raf-pedal::after { content: ""; position: absolute; top: 82px; width: 7px; height: 18px; background: linear-gradient(#8f9294, #e2e4e5 35%, #77797b); }
+.raf-pedal::before { left: -7px; border-radius: 3px 0 0 3px; }
+.raf-pedal::after { right: -7px; border-radius: 0 3px 3px 0; }
+.raf-pedal.is-selected { outline: 3px solid #f3ecd2; outline-offset: 10px; }
+.raf-pedal:not(.is-on):not(.is-error) { filter: saturate(0.45) brightness(0.72); }
+.raf-pedal:not(.is-on):hover { filter: saturate(0.6) brightness(0.82); }
+.raf-pedal-top { height: 78px; padding-top: 14px; box-sizing: border-box; width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.raf-pedal-ic { opacity: 0.9; }
+.raf-pedal-ic svg { display: block; width: 40px; height: 40px; }
+/* Ручка настройки */
+.raf-knob { position: relative; width: 38px; height: 38px; border-radius: 50%; cursor: ns-resize; touch-action: none;
+  background: radial-gradient(circle at 38% 30%, #4a4c50, #1b1c1f 62%); box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.28), 0 4px 6px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25); transform: rotate(var(--turn, 0deg)); }
+.raf-knob::after { content: ""; position: absolute; left: 50%; top: 3px; width: 3px; height: 14px; margin-left: -1.5px; border-radius: 2px; background: #fff; }
+.raf-knob.is-many { width: 30px; height: 30px; }
+.raf-pedal-name { flex: 1; width: 100%; padding: 2px 10px 0; box-sizing: border-box; display: grid; place-items: center; text-align: center; font: 700 20px/1.02 var(--hb-display); background: none; border: 0; color: inherit; cursor: pointer; }
+.raf-hub .raf-pedal-name { font: 700 20px/1.02 var(--hb-display); }
+.raf-pedal-led { position: absolute; left: 50%; top: 9px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7d3030, #2b0c0c); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45); }
+.raf-pedal.is-on .raf-pedal-led { background: radial-gradient(circle at 42% 38%, #fff, #ff5d4d 45%, #e01b12); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 14px 4px rgba(255, 74, 56, 0.75); }
+.raf-pedal.is-error .raf-pedal-led { background: #ffd257; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 12px 3px rgba(255, 210, 87, 0.7); animation: raf-led 1s steps(2) infinite; }
+@keyframes raf-led { 50% { opacity: 0.25; } }
+.raf-pedal-name { padding-bottom: 10px; }
+/* Кнопка под ногу */
+.raf-stomp { flex: none; width: 46px; height: 46px; margin: 0 0 14px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: radial-gradient(circle at 36% 28%, #fff, #c9cccf 34%, #7f8386 70%, #5b5e61); box-shadow: 0 0 0 5px #55585b, 0 0 0 6px rgba(0, 0, 0, 0.45), 0 6px 8px rgba(0, 0, 0, 0.4); transition: transform 0.08s; }
+.raf-stomp:hover { filter: brightness(1.1); }
+.raf-stomp:active { transform: scale(0.9); filter: brightness(0.85); }
+/* Пустое место на доске */
+.raf-pedal-add { width: 146px; height: 206px; border: 2px dashed rgba(226, 238, 220, 0.35); border-radius: 12px; background: none; color: var(--hb-sub); font: 600 20px/1.1 var(--hb-display); cursor: pointer; padding: 14px; box-sizing: border-box; }
+.raf-hub .raf-pedal-add { font: 600 20px/1.1 var(--hb-display); }
+.raf-pedal-add:hover, .raf-pedal-add.is-selected { color: #fff; border-color: #f3ecd2; }
+
+/* Справа: что это за педаль и её настройки */
+.raf-inspector { overflow: auto; padding: 26px 26px 40px; background: var(--hb-deep); border-left: 1px solid var(--hb-line); display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+.raf-inspector > * { flex: none; }
+.raf-inspector h1 { margin: 0; font: 700 34px/1 var(--hb-display); color: #f3ecd2; }
+.raf-inspector-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.raf-inspector-head .raf-card-status { margin-top: 8px; font-size: 13px; color: var(--hb-sub); white-space: normal; }
+.raf-inspector .raf-card-status.is-running { color: var(--raf-accent); }
+.raf-inspector .raf-card-desc { font-size: 14px; line-height: 1.55; color: var(--hb-text); }
+.raf-inspector .raf-setting { flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; }
+.raf-inspector .raf-setting-text { flex: 1 1 180px; }
+.raf-inspector .raf-setting-slider .raf-setting-text, .raf-inspector .raf-setting-select .raf-setting-text, .raf-inspector .raf-setting-text:has(+ .raf-input) { flex-basis: 100%; }
+.raf-inspector .raf-setting .raf-slider-row { width: 100%; min-width: 0; }
+.raf-inspector .raf-select { width: 100%; }
+
+/* ---------- Темы ---------- */
+.raf-skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 30px 24px; }
+.raf-theme { padding: 0; border: 0; background: none; border-radius: 0; gap: 12px; color: var(--hb-text); }
+.raf-theme:hover { transform: none; }
+.raf-theme .raf-theme-preview { height: auto; aspect-ratio: 16 / 9; border-radius: 6px; padding: 6px; transition: box-shadow 0.15s; }
+.raf-theme:hover .raf-theme-preview, .raf-sleeve:hover .raf-sleeve-art { box-shadow: 0 0 0 2px rgba(243, 236, 210, 0.55); }
+.raf-theme.is-active .raf-theme-preview, .raf-sleeve.is-active .raf-sleeve-art { box-shadow: 0 0 0 4px var(--raf-accent); }
+.raf-theme-meta { padding: 0; }
+.raf-theme-meta b { font: 700 22px/1.1 var(--hb-display); }
+.raf-theme-meta span { font-size: 13px; color: var(--hb-sub); }
+/* Цветовые темы — конверты пластинок */
+.raf-sleeves { display: grid; grid-template-columns: repeat(auto-fill, 132px); gap: 26px 36px; }
+.raf-sleeve { position: relative; width: 132px; padding: 0; border: 0; background: none; color: var(--hb-text); text-align: left; cursor: pointer; font: 600 14px var(--raf-font); }
+.raf-sleeve-art { position: relative; z-index: 1; display: block; height: 132px; margin-bottom: 10px; overflow: hidden; background: var(--p-bg); }
+.raf-sleeve-art::before { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--p-surface) 0 0) 0 100% / 100% 46% no-repeat, radial-gradient(circle at 68% 54%, var(--p-accent) 0 30%, transparent 30.6%); }
+.raf-sleeve-art::after { content: ""; position: absolute; left: 12px; bottom: 14px; width: 58px; height: 20px; background: linear-gradient(var(--p-text) 0 0) 0 0 / 100% 7px no-repeat, linear-gradient(var(--p-sub) 0 0) 0 100% / 62% 5px no-repeat; }
+.raf-sleeve-disc { position: absolute; z-index: 0; top: 6px; left: 8px; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, #111 0 3%, var(--p-accent) 3.5% 20%, transparent 20.5%), repeating-radial-gradient(circle, #222 0 1px, #111 1px 3px); transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.raf-sleeve:hover .raf-sleeve-disc { transform: translateX(16px); }
+.raf-sleeve.is-active .raf-sleeve-disc { transform: translateX(34px) rotate(50deg); }
+
+/* Мини-Spotify: как выглядит каждая большая тема */
+.raf-theme-preview.is-island { background: radial-gradient(circle at 70% 20%, #b65d3c, transparent 60%), radial-gradient(circle at 10% 90%, #41507f, transparent 60%), #15131c; }
+.is-island .raf-tp-side, .is-island .raf-tp-main { background: rgba(255, 255, 255, 0.12); border-radius: 12px; }
+.is-island .raf-tp-main { background: none; }
+.is-island .raf-tp-bar { width: 84%; margin: -14px auto 8px; border-radius: 20px; background: rgba(20, 18, 28, 0.85); height: 22px; position: relative; justify-self: center; }
+.raf-theme-preview.is-vinyl { background: repeating-linear-gradient(2deg, #6b3f22 0 3px, #7b4a2a 3px 7px); grid-template-rows: 1fr 30px; }
+.is-vinyl .raf-tp-side, .is-vinyl .raf-tp-main { border-radius: 2px; background: #1c1410; }
+.is-vinyl .raf-tp-bar { background: linear-gradient(#d9cfbd, #b9ad97); position: relative; padding-left: 56px; }
+.is-vinyl .raf-tp-bar::before { content: ""; position: absolute; left: 6px; bottom: 4px; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(circle, #111 0 4%, #e8873a 5% 34%, transparent 35%), repeating-radial-gradient(circle, #2a2a2a 0 1px, #0e0e0e 1px 3px); }
+.is-vinyl .raf-tp-progress { background: linear-gradient(90deg, #b03a1c 40%, #8f8067 40%); }
+.is-vinyl .raf-tp-play { background: #2a1a10; }
+.raf-theme-preview.is-win98, .raf-theme-preview.is-win98 * { border-radius: 0; }
+.raf-theme-preview.is-win98 { background: #008080; }
+.is-win98 :is(.raf-tp-side, .raf-tp-main, .raf-tp-bar) { background: #c0c0c0; box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080; }
+.is-win98 :is(.raf-tp-side, .raf-tp-main) { background: linear-gradient(90deg, #000080, #1084d0) 2px 2px / calc(100% - 4px) 10px no-repeat, #c0c0c0; padding-top: 20px; }
+.is-win98 .raf-tp-main { background: linear-gradient(90deg, #000080, #1084d0) 2px 2px / calc(100% - 4px) 10px no-repeat, #fff; }
+.is-win98 .raf-tp-row span { background: #c0c0c0; box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #fff; }
+.raf-theme-preview.is-commander, .raf-theme-preview.is-commander * { border-radius: 0; }
+.raf-theme-preview.is-commander { background: #000; box-shadow: inset 0 6px 0 #00a8a8; padding-top: 10px; }
+.is-commander :is(.raf-tp-side, .raf-tp-main) { background: #0000a8; border: 3px double #54fcfc; }
+.is-commander .raf-tp-main i:nth-of-type(2) { background: #00a8a8; opacity: 1; width: 100%; }
+.is-commander .raf-tp-main b { background: #fcfc54; }
+.is-commander .raf-tp-bar { background: #000; }
+.is-commander .raf-tp-progress { background: repeating-linear-gradient(90deg, #54fcfc 0 4px, #000 4px 6px); height: 6px; }
+.raf-theme-preview.is-riso { background: linear-gradient(#1f3fbf 0 14px, #f3f4f6 14px); padding: 18px 0 0; gap: 0; }
+.raf-theme-preview.is-riso * { border-radius: 0; }
+.is-riso .raf-tp-side { background: #dfe3f2; }
+.is-riso .raf-tp-main { background: radial-gradient(circle, #ff3f86 0 34%, transparent 36%) 0 0 / 7px 7px, #f3f4f6; }
+.is-riso .raf-tp-main b { height: 16px; background: #1f3fbf; box-shadow: 3px 2px 0 #ff8db7; }
+.is-riso .raf-tp-row span { background: #8391d9; box-shadow: 3px 3px 0 #ff3f86; }
+.is-riso .raf-tp-bar { background: #ff3f86; }
+.is-riso .raf-tp-play { background: #14256e; }
+.is-riso .raf-tp-progress { background: linear-gradient(90deg, #14256e 40%, rgba(20, 37, 110, 0.3) 40%); }
+.raf-skins .raf-tp-row span { height: 34px; }
+.raf-skins .raf-tp-main b { height: 12px; }
+
+@media (max-width: 1000px) {
+  .raf-board { grid-template-columns: minmax(0, 1fr) 320px; }
+  .raf-hub-top { gap: 14px; padding-left: 16px; }
+  .raf-hub-navbtn { padding: 0 8px; font-size: 14px; }
+  .raf-pedals { grid-template-columns: repeat(auto-fill, 132px); gap: 22px 22px; }
+  .raf-pedal, .raf-pedal-add { width: 132px; }
+}
+@media (max-width: 720px) {
+  .raf-board { grid-template-columns: 1fr; grid-template-rows: 1fr 46%; }
+  .raf-inspector { border-left: 0; border-top: 1px solid var(--hb-line); }
+}

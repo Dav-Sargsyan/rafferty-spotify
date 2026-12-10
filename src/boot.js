@@ -62,6 +62,7 @@ async function devAudioReport() {
 
   // Скрипт стоит первым в <head>: стили и тема применяются до первой отрисовки Spotify
   addStyle("ui", STYLES.ui);
+  addStyle("hub", STYLES.hub);
   themes.apply();
   plugins.loadUserPlugins();
 
@@ -89,6 +90,11 @@ async function devAudioReport() {
   const wallCover = () => themes.setWallCover(R.imageUrl(player.item(), "large"));
   player.on("songchange", wallCover);
   wallCover();
+  // Играет ли музыка: для тем с движением (пластинка крутится только под музыку)
+  const markPlaying = () => document.documentElement.toggleAttribute("data-raf-playing", !!(player.state && player.state.isPaused === false && player.item()));
+  player.on("playpause", markPlaying);
+  player.on("songchange", markPlaying);
+  markPlaying();
   settings.on("theme:coverAccent", (v) => (v ? coverAccent() : themes.setCoverAccent(null)));
   coverAccent();
 
@@ -101,7 +107,7 @@ async function devAudioReport() {
   let lastCheck = Date.now();
   window.addEventListener("focus", () => { if (Date.now() - lastCheck > 30 * 60000) { lastCheck = Date.now(); checkUpdateNotice(); } });
 
-  if (DEV) { setTimeout(devReport, 6000); devAudioReport(); devLayoutWatch(); }
+  if (DEV) { setTimeout(devReport, 32000); devAudioReport(); devLayoutWatch(); }
 })();
 
 let updateNoticeShown = false;

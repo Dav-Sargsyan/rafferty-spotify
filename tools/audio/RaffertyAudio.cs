@@ -155,6 +155,15 @@ namespace RaffertyAudio
 
     static class Native
     {
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
         [DllImport("psapi.dll", SetLastError = true)]
         public static extern bool EmptyWorkingSet(IntPtr hProcess);
 
@@ -291,6 +300,22 @@ namespace RaffertyAudio
                 try { if (p.StartTime < bestT) { bestT = p.StartTime; best = p; } } catch { }
             }
             return best;
+        }
+
+        // Играет ли Spotify прямо сейчас (состояние его аудиосессии в Windows)
+        public static bool Audible()
+        {
+            bool yes = false;
+            ForEachSession(v => { int st; if (((IAudioSessionControl2)v).GetState(out st) >= 0 && st == 1) yes = true; });
+            return yes;
+        }
+
+        public static bool IsForeground()
+        {
+            uint pid;
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
+            foreach (var p in Process.GetProcessesByName("Spotify")) if ((uint)p.Id == pid) return true;
+            return false;
         }
 
         static void ForEachSession(Action<ISimpleAudioVolume> f)
@@ -625,25 +650,79 @@ namespace RaffertyAudio
 
     static class Updater
     {
-        static FileSystemWatcher watcher;
-        static Timer debounce, periodic;
+        static Timer poll, periodic;
         static Process running;
         static readonly object Sync = new object();
 
+        static readonly string SpotifyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify");
+        static readonly string Spa = Path.Combine(SpotifyDir, "Apps", "xpui.spa");
+
         public static void Start()
         {
-            string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Apps");
-            debounce = new Timer(_ => Run("repair"), null, Timeout.Infinite, Timeout.Infinite);
-            if (Directory.Exists(apps))
-            {
-                watcher = new FileSystemWatcher(apps, "xpui.spa");
-                watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
-                FileSystemEventHandler h = (s, e) => debounce.Change(15000, Timeout.Infinite);   // ждём, пока апдейтер Spotify допишет файл
-                watcher.Changed += h; watcher.Created += h;
-                watcher.Renamed += (s, e) => debounce.Change(15000, Timeout.Infinite);
-                watcher.EnableRaisingEvents = true;
-            }
+            // Обновление Spotify заменяет xpui.spa чистым. Раз в 2 секунды смотрим дату и размер
+            // файла (это почти бесплатно) и возвращаем патч сразу, как файл дописан.
+            // Опрос вместо FileSystemWatcher: не умирает, если папку Spotify пересоздали.
+            poll = new Timer(_ => { try { Poll(); } catch (Exception e) { Program.Log("проверка патча: " + e.Message); } finally { poll.Change(2000, Timeout.Infinite); } }, null, 1000, Timeout.Infinite);
             periodic = new Timer(_ => { if (Enabled) Run("update"); }, null, 90000, 6 * 3600 * 1000);
+        }
+
+        static string seen, handled;          // отпечаток файла: последний увиденный и уже проверенный
+        static int seenAt, retryAt = Environment.TickCount, fails;
+        static DateTime loadedClean = DateTime.MinValue;   // Spotify, запущенный раньше этого момента, загрузился без патча
+        static int silentSince;
+
+        static void Poll()
+        {
+            RestartIfNeeded();
+            var f = new FileInfo(Spa);
+            if (!f.Exists) { seen = null; return; }
+            string st = f.Length + "|" + f.LastWriteTimeUtc.Ticks;
+            int now = Environment.TickCount;
+            if (st != seen) { seen = st; seenAt = now; return; }
+            if (st == handled || now - seenAt < 1500 || now - retryAt < 0 || Busy) return;
+            bool ok;
+            try { ok = IsPatched(); } catch { return; }   // ещё пишется
+            if (ok)
+            {
+                // Патч вернули мы: всё, что запущено раньше этой записи файла, загрузилось без него
+                if (fails > 0) { loadedClean = f.LastWriteTime; silentSince = now; }
+                handled = st; fails = 0;
+                return;
+            }
+            fails++;
+            retryAt = now + Math.Min(600000, 15000 * fails);
+            Run("repair");
+        }
+
+        static bool IsPatched()
+        {
+            using (var fs = new FileStream(Spa, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Read))
+            {
+                var e = zip.GetEntry("index.html");
+                if (e == null) return true;   // незнакомый формат: не трогаем
+                using (var r = new StreamReader(e.Open(), Encoding.UTF8)) return r.ReadToEnd().Contains("<!--rafferty-->");
+            }
+        }
+
+        // Патч вернули, но Spotify уже успел открыться без него. Сразу после обновления его
+        // перезапускает сам rafferty.ps1. Здесь остальные случаи: ждём, пока музыка молчит
+        // и окно Spotify не на переднем плане, чтобы не мешать.
+        static void RestartIfNeeded()
+        {
+            if (loadedClean == DateTime.MinValue || Busy) return;
+            Process root = Spotify.Root();
+            if (root == null || root.StartTime > loadedClean) { loadedClean = DateTime.MinValue; return; }
+            if (handled != seen || seen == null) return;   // файл снова меняется
+            int now = Environment.TickCount;
+            if (Spotify.Audible() || Spotify.IsForeground()) { silentSince = now; return; }
+            if (now - silentSince < 5000) return;
+            Program.Log("Spotify открыт без патча и не используется: перезапускаю");
+            loadedClean = DateTime.MinValue;
+            foreach (var p in Process.GetProcessesByName("Spotify")) { try { p.Kill(); } catch { } }
+            Thread.Sleep(800);
+            try { Process.Start(new ProcessStartInfo(Path.Combine(SpotifyDir, "Spotify.exe")) { UseShellExecute = true }); }
+            catch (Exception e) { Program.Log("запуск Spotify: " + e.Message); }
         }
 
         // Автообновление выключают в настройках Rafferty: флаг-файл рядом с модулем.
@@ -667,9 +746,11 @@ namespace RaffertyAudio
                 if (!File.Exists(script)) return false;
                 try
                 {
+                    // UseShellExecute: иначе скрипт унаследует слушающий сокет модуля, порт останется занят,
+                    // и после автообновления новый модуль не сможет запуститься
                     var psi = new ProcessStartInfo("powershell.exe",
                         "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" " + action)
-                    { UseShellExecute = false, CreateNoWindow = true };
+                    { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
                     running = Process.Start(psi);
                     Program.Log("автообновление: " + action);
                     return true;
@@ -685,7 +766,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "5";
+        public const string Version = "6";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -873,9 +954,20 @@ namespace RaffertyAudio
 
         static void Serve()
         {
-            var listener = new TcpListener(IPAddress.Loopback, Port);
-            try { listener.Start(); }
-            catch (Exception e) { Log("порт " + Port + " занят: " + e.Message); return; }
+            // Порт может ещё держать прошлый модуль или запущенный им установщик: ждём до 5 минут
+            TcpListener listener = null;
+            for (int i = 0; ; i++)
+            {
+                listener = new TcpListener(IPAddress.Loopback, Port);
+                try { listener.Start(); break; }
+                catch (Exception e)
+                {
+                    if (i == 0) Log("порт " + Port + " занят, жду: " + e.Message);
+                    if (i >= 150) { Log("порт так и не освободился"); return; }
+                    Thread.Sleep(2000);
+                }
+            }
+            Native.SetHandleInformation(listener.Server.Handle, 1, 0);
             while (true)
             {
                 TcpClient c;

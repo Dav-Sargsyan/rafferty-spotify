@@ -35,31 +35,52 @@ plugins.define({
     if (!pb) return;
     const label = h("span", { class: "raf-volpct" });
     ctx.css(`.raf-volpct { min-width: 34px; margin-left: 6px; font: 600 11px var(--raf-font); font-variant-numeric: tabular-nums; color: var(--text-subdued, #b3b3b3); text-align: right; flex: 0 0 auto; }`);
-    // getVolume в этой версии Spotify асинхронный: держим последнее значение
+    // Громкость берём у Spotify. Во время движения ползунка он отвечает с опозданием, поэтому
+    // после каждого действия перечитываем несколько раз, а отпускание мыши ловим на всём окне:
+    // на 100% курсор обычно уже за краем ползунка.
     let vol = null;
+    let wheelAt = 0;
+    const show = (v) => { vol = v; label.textContent = Math.round(v * 100) + "%"; };
     const paint = async () => {
       try {
         const v = Number(await pb.getVolume());
-        if (!Number.isFinite(v)) return;
-        vol = v;
-        label.textContent = Math.round(v * 100) + "%";
+        if (Number.isFinite(v) && performance.now() - wheelAt > 400) show(v);
       } catch {}
     };
+    let timers = [];
+    const repaint = () => {
+      timers.forEach(clearTimeout);
+      timers = [40, 200, 600, 1500].map((ms) => setTimeout(paint, ms));
+    };
+    ctx.onStop(() => timers.forEach(clearTimeout));
+    let dragging = false;
+    const live = () => { if (dragging) { paint(); setTimeout(live, 120); } };
+    ctx.listen(window, "pointerdown", (e) => {
+      const t = e.target && e.target.closest && e.target.closest('[data-testid="volume-bar"], [data-testid="volume-bar-toggle-mute-button"]');
+      if (!t) return;
+      dragging = true;
+      live();
+      repaint();
+    }, true);
+    const release = () => { if (dragging) { dragging = false; repaint(); } };
+    ctx.listen(window, "pointerup", release, true);
+    ctx.listen(window, "pointercancel", release, true);
+    ctx.listen(window, "blur", release);
+    // Клавиши громкости Spotify: Ctrl+↑ / Ctrl+↓ и стрелки на самом ползунке
+    ctx.listen(window, "keyup", (e) => { if (/^Arrow/.test(e.key) && (e.ctrlKey || (e.target && e.target.closest && e.target.closest('[data-testid="volume-bar"]')))) repaint(); }, true);
+    // Изменение с телефона или другого устройства
+    try { const ev = pb.getEvents && pb.getEvents(); if (ev && ev.addListener) { ev.addListener("volume", repaint); ctx.onStop(() => ev.removeListener && ev.removeListener("volume", repaint)); } } catch {}
 
     ctx.watch('[data-testid="volume-bar"]', (vb) => {
       if (!vb || vb.dataset.rafQuick) return;
       vb.dataset.rafQuick = "1";
-      const upd = () => setTimeout(paint, 30);
-      vb.addEventListener("pointerup", upd);
-      vb.addEventListener("input", upd);
-      vb.addEventListener("keyup", upd);
       vb.addEventListener("wheel", (e) => {
         if (!alive || !ctx.get("wheel")) return;
         e.preventDefault();
         if (vol === null) return;
-        vol = clamp(Math.round((vol + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100, 0, 1);
-        label.textContent = Math.round(vol * 100) + "%";
-        Promise.resolve(pb.setVolume(vol)).then(upd, upd);
+        wheelAt = performance.now();
+        show(clamp(Math.round((vol + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100, 0, 1));
+        Promise.resolve(pb.setVolume(vol)).then(repaint, repaint);
       }, { passive: false });
       if (ctx.get("volPct") && !label.isConnected) vb.after(label);
       paint();
@@ -74,6 +95,20 @@ plugins.define({
       if (vb) delete vb.dataset.rafQuick;
     });
 
-    if (DEV) R.devTests.quick = async () => { await paint(); return { label: label.isConnected ? label.textContent : null, raw: String(await pb.getVolume()) }; };
+    if (DEV) R.devTests.quick = async () => {
+      // Имитация: громкость меняется, мышь отпущена за краем ползунка
+      const before = Number(await pb.getVolume());
+      const vb = document.querySelector('[data-testid="volume-bar"]');
+      const out = { before, label0: label.textContent, events: pb.getEvents ? Object.getOwnPropertyNames(Object.getPrototypeOf(pb)).slice(0, 30) : null };
+      if (vb) {
+        vb.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        await pb.setVolume(clamp(before + 0.03, 0, 1) === before ? before - 0.03 : clamp(before + 0.03, 0, 1));
+        window.dispatchEvent(new PointerEvent("pointerup"));
+        await sleep(900);
+        out.after = Number(await pb.getVolume()); out.label1 = label.textContent;
+        await pb.setVolume(before);
+      }
+      return out;
+    };
   },
 });

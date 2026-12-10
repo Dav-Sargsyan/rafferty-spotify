@@ -1,0 +1,18 @@
+/* Светлые темы: Spotify рассчитан на тёмный фон и местами пишет белым напрямую */
+html[data-raf-light] body, html[data-raf-light] #main { color: var(--raf-sub); }
+html[data-raf-light] #main :is([data-encore-id="card"], [data-encore-id="listRow"]) { color: var(--raf-text) !important; }
+html[data-raf-light] :is(#main-view, #Desktop_LeftSidebar_Id, #Desktop_PanelContainer_Id) a:not([data-encore-id="buttonPrimary"]) { color: var(--raf-text); }
+html[data-raf-light] #main-view :is(h1, h2, h3) { color: var(--raf-text); }
+html[data-raf-light] #main-view [data-testid="home-page"] section:not([data-testid="component-shelf"]) :is(div, p) { color: var(--raf-text); }
+html[data-raf-light] :is(#main-view, #Desktop_LeftSidebar_Id) [data-encore-id="listRow"] div { box-shadow: none !important; }
+html[data-raf-light] div:has(> [data-testid="carousel-scroller"])::before, html[data-raf-light] div:has(> [data-testid="carousel-scroller"])::after { background: none !important; }
+html[data-raf-light] .raf-wv-title { color: var(--raf-text) !important; }
+html[data-raf-light] .raf-wv-sub { color: var(--raf-sub) !important; }
+html[data-raf-light] :is(#main-view, #Desktop_LeftSidebar_Id, #Desktop_PanelContainer_Id) [class*="color-text-base"] { color: var(--raf-text) !important; }
+html[data-raf-light] :is(#main-view, #Desktop_LeftSidebar_Id, #Desktop_PanelContainer_Id) [class*="color-text-subdued"],
+html[data-raf-light] :is(#main-view, #Desktop_LeftSidebar_Id, #Desktop_PanelContainer_Id) [class*="color-text-subdued"] * { color: var(--raf-sub) !important; }
+html[data-raf-light] #main-view [data-testid="entity-header"] :is(span, div, a) { color: var(--raf-text); }
+html[data-raf-light] #main-view :is([data-testid="playlist-page"], [data-testid="album-page"], [data-testid="artist-page"], [data-testid="home-page"]) :is(span, div)[class*="encore-text-"]:not([data-encore-id="buttonPrimary"] *, [data-encore-id="chip"] *) { color: var(--raf-text) !important; }
+html[data-raf-light] #main-view [data-testid="action-bar-row"] button:not([data-encore-id="buttonPrimary"]) { color: var(--raf-text) !important; }
+html[data-raf-light] #main-view [data-testid="action-bar-row"] button:not([data-encore-id="buttonPrimary"]) > :is(span, svg) { color: inherit !important; }
+html[data-raf-light] #main-view [data-testid="home-page"] section:not([data-testid="component-shelf"]) p { color: var(--raf-text) !important; }

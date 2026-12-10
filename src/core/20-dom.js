@@ -57,6 +57,10 @@ const ICONS = {
   wave: '<path d="M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0"/><path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".55"/><path d="M2 7c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".55"/>',
   import: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   mini: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="7.5" height="5.5" rx="1.2" fill="currentColor" stroke="none"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><g fill="currentColor" stroke="none"><circle cx="8.6" cy="8.6" r="1.4"/><circle cx="15.4" cy="8.6" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="8.6" cy="15.4" r="1.4"/><circle cx="15.4" cy="15.4" r="1.4"/></g>',
+  bookmark: '<path d="M7 3.5h10a1 1 0 0 1 1 1V20l-6-4-6 4V4.5a1 1 0 0 1 1-1z"/>',
+  broom: '<path d="M20 4l-7 7M9 10l5 5M11 9l4 4-3 6c-3 1.5-6 1.5-9 .5 1.500-1 2.500-2 3-4z"/>',
+  metronome: '<path d="M8.500 3h7l3.500 18H5z"/><path d="M12 15l6-9M6 16h12"/>',
   skip: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
 };
 const icon = (name, size = 18) => {
