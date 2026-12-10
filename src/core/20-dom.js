@@ -99,6 +99,7 @@ let observer = null;
 
 function runWatchers() {
   watchScheduled = false;
+  if (watchPaused) return;
   for (const w of watchers) {
     const el = document.querySelector(w.sel);
     if (!el) { w.last = null; continue; }

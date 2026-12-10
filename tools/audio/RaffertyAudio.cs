@@ -48,6 +48,8 @@ namespace RaffertyAudio
     interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
 
     [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -203,6 +205,13 @@ namespace RaffertyAudio
             IMMDevice dev;
             Check(en.GetDefaultAudioEndpoint(0 /*eRender*/, 0 /*eConsole*/, out dev), "устройство вывода");
             return dev;
+        }
+
+        public static string DefaultId()
+        {
+            string id = null;
+            try { DefaultRender().GetId(out id); } catch { }
+            return id;
         }
 
         public static List<IMMDevice> ActiveRenderDevices()
@@ -366,6 +375,12 @@ namespace RaffertyAudio
             }
         }
 
+        // Spotify снова звучит сам (новый поток, другие колонки, ползунок в микшере): убавляем ещё раз
+        public static void DuckAgain()
+        {
+            lock (Sync) { if (File.Exists(StateFile)) ForEachSession(v => v.SetMasterVolume(DuckLevel, IntPtr.Zero)); }
+        }
+
         // Возвращает громкость Spotify, если её убавили мы (в том числе до сбоя модуля)
         public static void Restore()
         {
@@ -401,7 +416,7 @@ namespace RaffertyAudio
         const float Ceiling = 0.966f;   // −0,3 дБ
         readonly int L;
         readonly float[] dl, dr, need;
-        int pos;
+        int pos, hot;   // hot — сколько кадров в окне требуют ограничения
         float gain = 1f, env = 1f;
         readonly float attack, release, glide;
 
@@ -430,12 +445,15 @@ namespace RaffertyAudio
                 float peak = a * gain;
                 // Самый старый кадр уходит на выход: сначала учитываем всё окно, потом записываем новый
                 float ol = dl[pos], or = dr[pos];
-                need[pos] = peak > Ceiling ? Ceiling / peak : 1f;
+                float nd = peak > Ceiling ? Ceiling / peak : 1f;
+                if (need[pos] < 1f) hot--;
+                if (nd < 1f) hot++;
+                need[pos] = nd;
                 dl[pos] = l; dr[pos] = r;
                 pos = pos + 1 == L ? 0 : pos + 1;
 
                 float m = 1f;
-                for (int k = 0; k < L; k++) if (need[k] < m) m = need[k];
+                if (hot > 0) for (int k = 0; k < L; k++) if (need[k] < m) m = need[k];
                 env += (m - env) * (m < env ? attack : release);
 
                 float k2 = gain * env;
@@ -474,6 +492,13 @@ namespace RaffertyAudio
             }
         }
 
+        // «NaN» и «Infinity» — тоже числа для TryParse, а в звуке они оставили бы тишину до перезапуска
+        static bool Num(string t, out float f)
+        {
+            return float.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)
+                && !float.IsNaN(f) && !float.IsInfinity(f);
+        }
+
         public static EqSettings Parse(string query)
         {
             var e = new EqSettings();
@@ -487,12 +512,12 @@ namespace RaffertyAudio
                 {
                     string[] parts = v.Split(',');
                     for (int j = 0; j < 10 && j < parts.Length; j++)
-                        if (float.TryParse(parts[j], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.Bands[j] = Math.Max(-12f, Math.Min(12f, f));
+                        if (Num(parts[j], out f)) e.Bands[j] = Math.Max(-12f, Math.Min(12f, f));
                 }
-                else if (k == "bass" && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.Bass = Math.Max(0f, Math.Min(12f, f));
-                else if (k == "rev" && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.Reverb = Math.Max(0f, Math.Min(1f, f));
+                else if (k == "bass" && Num(v, out f)) e.Bass = Math.Max(0f, Math.Min(12f, f));
+                else if (k == "rev" && Num(v, out f)) e.Reverb = Math.Max(0f, Math.Min(1f, f));
                 else if (k == "d8") e.Eight = v == "1";
-                else if (k == "d8s" && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) e.EightSpeed = Math.Max(0.02f, Math.Min(0.5f, f));
+                else if (k == "d8s" && Num(v, out f)) e.EightSpeed = Math.Max(0.02f, Math.Min(0.5f, f));
                 else if (k == "on") e.On = v == "1";
             }
             return e;
@@ -567,7 +592,7 @@ namespace RaffertyAudio
 
         public void Run(ref float l, ref float r, float mix)
         {
-            float input = (l + r) * 0.015f;
+            float input = (l + r) * 0.015f + 1e-18f;
             float ol = 0, or = 0;
             for (int i = 0; i < 8; i++)
             {
@@ -625,7 +650,8 @@ namespace RaffertyAudio
             double step = 2 * Math.PI * s.EightSpeed / rate;
             for (int i = 0; i < frames; i++)
             {
-                float l = b[2 * i], r = b[2 * i + 1];
+                // Крошечная добавка: затухающие до нуля хвосты фильтров иначе в десятки раз замедляют процессор
+                float l = b[2 * i] + 1e-18f, r = b[2 * i + 1] + 1e-18f;
                 bass.Run(ref l, ref r);
                 for (int k = 0; k < 10; k++) bands[k].Run(ref l, ref r);
                 if (s.Eight)
@@ -766,7 +792,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "6";
+        public const string Version = "7";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -788,6 +814,12 @@ namespace RaffertyAudio
 
         public static void Log(string s)
         {
+            try
+            {
+                var f = new FileInfo(LogFile);
+                if (f.Exists && f.Length > 256 * 1024) f.Delete();   // журнал не растёт без конца
+            }
+            catch { }
             try { File.AppendAllText(LogFile, DateTime.Now.ToString("HH:mm:ss ") + s + Environment.NewLine); } catch { }
         }
 
@@ -822,6 +854,9 @@ namespace RaffertyAudio
 
         // ----- звук -----
 
+        static string loggedError = "";
+        static bool again;   // сменились колонки: включаемся на новых сразу
+
         static void AudioLoop()
         {
             uint idx = 0;
@@ -829,10 +864,17 @@ namespace RaffertyAudio
             while (true)
             {
                 if (!Need()) { Wake.WaitOne(); continue; }
+                // Spotify закрыт — обычное дело, а не ошибка: спокойно ждём
+                if (Spotify.Root() == null) { lastError = "Spotify не запущен"; Wake.WaitOne(3000); continue; }
+                again = false;
                 try { lastError = ""; RunBoost(); }
-                catch (Exception e) { lastError = e.Message; Log("ошибка: " + e); }
+                catch (Exception e)
+                {
+                    if (e.Message != loggedError) Log("ошибка: " + e);
+                    lastError = loggedError = e.Message;
+                }
                 finally { active = false; Spotify.Restore(); }
-                if (Need()) Wake.WaitOne(2000);
+                if (Need()) Wake.WaitOne(again ? 200 : 2000);
             }
         }
 
@@ -842,6 +884,7 @@ namespace RaffertyAudio
             if (root == null) throw new Exception("Spotify не запущен");
 
             var dev = Audio.DefaultRender();
+            string devId; dev.GetId(out devId);
             int rate = Audio.MixRate(dev);
             IntPtr fmt = Audio.FloatFormat(rate);
             IAudioClient render = null, cap = null;
@@ -880,13 +923,19 @@ namespace RaffertyAudio
                 active = true;
                 Log("усиление включено, " + rate + " Гц, Spotify pid " + root.Id + ", компенсация x" + comp.ToString("0"));
                 long logAt = Environment.TickCount + 3000;
-                int startTick = Environment.TickCount;
+                int startTick = Environment.TickCount, devAt = startTick, duckAt = startTick;
                 var rampLog = Environment.GetEnvironmentVariable("RAFFERTY_AUDIO_DEBUG") == "1" ? new StringBuilder() : null;
 
                 while (Need())
                 {
                     ev.WaitOne(200);
                     if (root.HasExited) { Log("Spotify закрыт"); break; }
+                    if (Environment.TickCount - devAt > 1000)
+                    {
+                        devAt = Environment.TickCount;
+                        string nowId = Audio.DefaultId();
+                        if (nowId != null && nowId != devId) { Log("сменилось устройство вывода"); again = true; break; }
+                    }
                     if (logAt != 0 && Environment.TickCount > logAt)
                     {
                         Log("пики за 3 с: вход " + dsp.InPeak.ToString("0.000") + ", выход " + dsp.OutPeak.ToString("0.000") + " при " + targetPct + "%");
@@ -908,6 +957,19 @@ namespace RaffertyAudio
                             float pk = 0; for (int i = 0; i < n * 2; i++) { float a = Math.Abs(buf[i]); if (a > pk) pk = a; }
                             rampLog.Append((Environment.TickCount - startTick) + ":" + pk.ToString("0.00000") + " ");
                             if (Environment.TickCount - startTick > 700) { Log("сырой вход: " + rampLog); rampLog = null; }
+                        }
+
+                        // Неубавленный звук после компенсации стал бы в тысячу раз громче: такой пакет
+                        // не играем, а Spotify убавляем заново
+                        if (comp > 4f)
+                        {
+                            float raw = 0;
+                            for (int i = 0; i < n * 2; i++) { float a = buf[i] < 0 ? -buf[i] : buf[i]; if (a > raw) raw = a; }
+                            if (raw * comp > 2.5f)
+                            {
+                                Array.Clear(buf, 0, n * 2);
+                                if (Environment.TickCount - duckAt > 150) { duckAt = Environment.TickCount; Spotify.DuckAgain(); }
+                            }
                         }
 
                         // Сначала возвращаем громкость (comp), потом эквалайзер, потом усиление с ограничителем
@@ -971,7 +1033,7 @@ namespace RaffertyAudio
             while (true)
             {
                 TcpClient c;
-                try { c = listener.AcceptTcpClient(); } catch { continue; }
+                try { c = listener.AcceptTcpClient(); } catch { Thread.Sleep(200); continue; }
                 ThreadPool.QueueUserWorkItem(Handle, c);
             }
         }
@@ -1039,7 +1101,7 @@ namespace RaffertyAudio
                         string url = "";
                         foreach (var kv in query.Split('&')) if (kv.StartsWith("url=")) url = Uri.UnescapeDataString(kv.Substring(4));
                         Uri u;
-                        if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" || u.Host != "api.music.yandex.net")
+                        if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" || u.Host != "api.music.yandex.net" || !u.IsDefaultPort)
                         { Reply(s, "400 Bad Request", "{\"ok\":false,\"error\":\"адрес не разрешён\"}", origin); return; }
                         Reply(s, "200 OK", Fetch(u), origin);
                         return;
@@ -1054,8 +1116,8 @@ namespace RaffertyAudio
                     else if (path == "/autoupdate") Updater.SetEnabled(query.Contains("on=1"));
                     else if (path != "/status") { Reply(s, "404 Not Found", "{\"ok\":false}", origin); return; }
 
-                    string installed = ReadText(Path.Combine(Home, "dist", "version.txt")).Replace("\"", "");
-                    string json = "{\"ok\":true,\"version\":\"" + Version + "\",\"installed\":\"" + installed + "\",\"pct\":" + targetPct + ",\"active\":" + (active ? "true" : "false") +
+                    string installed = ReadText(Path.Combine(Home, "dist", "version.txt"));
+                    string json = "{\"ok\":true,\"version\":\"" + Version + "\",\"installed\":\"" + Json(installed) + "\",\"pct\":" + targetPct + ",\"active\":" + (active ? "true" : "false") +
                                   ",\"error\":\"" + Json(lastError) + "\"" +
                                   ",\"eq\":\"" + eq.ToQuery() + "\",\"eqActive\":" + (eq.Active ? "true" : "false") +
                                   ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
@@ -1073,6 +1135,7 @@ namespace RaffertyAudio
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 var r = (HttpWebRequest)WebRequest.Create(u);
                 r.Method = "GET";
+                r.AllowAutoRedirect = false;   // только сам API Яндекса, без переходов на другие адреса
                 r.Timeout = 15000; r.ReadWriteTimeout = 15000;
                 r.UserAgent = "Rafferty/" + Version;
                 r.Accept = "application/json";

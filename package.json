@@ -1,8 +1,8 @@
 {
   "name": "rafferty",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
-  "description": "Лёгкий мод-лоадер для Spotify Desktop: плагины, темы, тексты на весь экран, Sound Booster, автообновление",
+  "description": "Мод для Spotify на Windows: плагины, темы, тексты на весь экран, Sound Booster, автообновление",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

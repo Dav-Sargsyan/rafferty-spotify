@@ -50,7 +50,7 @@ plugins.define({
   category: "sound",
   icon: "wave",
   tags: ["dj", "радио", "рекомендации", "волна"],
-  description: "Бесконечный поток под ваш вкус: опирается на то, что вы слушаете сейчас и стали слушать чаще, подмешивает похожее по звучанию и исполнителям. Основа (ваш вкус, трек, исполнитель, плейлист), настроение, занятие и жанр. Плитка над плейлистами слева, Ctrl+Shift+W.",
+  description: "Бесконечный поток музыки под ваш вкус. Выберите настроение, занятие или жанр либо начните с любого трека, исполнителя или плейлиста. Плитка «Моя волна» находится над вашими плейлистами.",
   settings: [],
 
   start(ctx) {
@@ -206,7 +206,7 @@ plugins.define({
     };
 
     // ---------- Состояние ----------
-    const w = { on: false, busy: false, queued: new Map(), played: new Set(), cur: null, curStart: 0, count: 0, label: "" };
+    const w = { on: false, busy: false, queued: new Map(), played: new Set(), cur: null, curStart: 0, count: 0, label: "", run: 0 };
     const listeners = new Set();
     const notify = () => listeners.forEach((f) => { try { f(); } catch {} });
 
@@ -339,6 +339,7 @@ plugins.define({
         w.queued = new Map(playing ? [[w.cur.uri, { t: w.cur, good: false }]] : []);
         if (!playing) { w.played.clear(); w.count = 0; }
         w.on = true;
+        w.run++;
         w.label = label();
         try { if (player.api.clearQueue) await player.api.clearQueue(); } catch {}
         if (playing) await enqueue(batch);
@@ -354,15 +355,19 @@ plugins.define({
         warn("волна", e);
       } finally { w.busy = false; notify(); }
     };
+    let rebuildT = 0;
     const stop = (why) => {
+      clearTimeout(rebuildT);
       if (!w.on) return;
       w.on = false;
+      w.run++;
       notify();
       if (why) R.toast(why, { ms: 1800 });
     };
     const toggle = () => (w.on ? stop("Волна остановлена") : start());
-    let rebuildT = 0;
-    const changed = () => { if (w.on) { clearTimeout(rebuildT); rebuildT = setTimeout(() => start({ keepCurrent: true }), 700); } notify(); };
+    // Настройку поменяли, пока волна подбирает треки: ждём и перестраиваем
+    const rebuild = () => { if (!w.on) return; if (w.busy) rebuildT = setTimeout(rebuild, 700); else start({ keepCurrent: true }); };
+    const changed = () => { if (w.on) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 700); } notify(); };
 
     // ---------- Обучение ----------
     ctx.on(player, "songchange", async () => {
@@ -393,7 +398,11 @@ plugins.define({
       const left = [...w.queued.keys()].filter((u) => !w.played.has(u)).length;
       if (left < 4 && !w.busy) {
         w.busy = true;
-        try { await enqueue(await nextBatch(10)); } catch (e) { warn("волна: подкачка", e); }
+        const run = w.run;
+        try {
+          const more = await nextBatch(10);
+          if (w.on && w.run === run) await enqueue(more);   // остановили, пока подбирал: очередь не трогаем
+        } catch (e) { warn("волна: подкачка", e); }
         finally { w.busy = false; }
       }
     });
@@ -416,6 +425,7 @@ plugins.define({
   background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.35), transparent 45%), linear-gradient(135deg, var(--raf-accent, #a78bfa), #3b1d6e 70%, #0d0b18); }
 .raf-wv-art::after { content: ""; position: absolute; inset: -40%; background: conic-gradient(from 0deg, transparent, rgba(255,255,255,.22), transparent 40%); opacity: 0; }
 .raf-wv-tile.is-on .raf-wv-art::after { opacity: 1; animation: raf-wv-spin 4s linear infinite; }
+html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; }
 .raf-wv-art .raf-icon { position: relative; z-index: 1; filter: drop-shadow(0 1px 4px rgba(0,0,0,.4)); }
 .raf-wv-text { min-width: 0; display: grid; gap: 2px; padding-right: 40px; }
 .raf-wv-title { font: 700 15px var(--raf-font); color: #fff; }

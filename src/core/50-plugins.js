@@ -46,18 +46,22 @@ const runCleanups = (p) => {
 };
 
 async function startPlugin(p, phase) {
-  if (p.status === "error") return;
+  if (p.status === "error" || (p.starting && phase === "start")) return;
   const t = performance.now();
+  const run = p.run || 0;   // выключили, пока запускался: результат запуска уже не нужен
   try {
     if (phase === "early") {
       if (p.def.early && !p.earlyDone) { p.def.early(p.ctx); p.earlyDone = true; }
     } else {
       if (p.status === "running") return;
       if (p.def.early && !p.earlyDone) { p.def.early(p.ctx); p.earlyDone = true; }
+      p.starting = true;
       const r = p.def.start ? p.def.start(p.ctx) : null;
       // cpuMs — синхронная работа плагина; ожидание ответов Spotify сюда не входит
       p.cpuMs = +((p.cpuMs || 0) + performance.now() - t).toFixed(2);
       if (r && typeof r.then === "function") await r;
+      if ((p.run || 0) !== run) { if (!p.starting) runCleanups(p); return; }
+      p.starting = false;
       p.status = "running";
       p.startMs = +(performance.now() - t).toFixed(2);
       plugins.emit("change", p);
@@ -66,6 +70,8 @@ async function startPlugin(p, phase) {
     p.cpuMs = +((p.cpuMs || 0) + performance.now() - t).toFixed(2);
     p.startMs = +(p.startMs + performance.now() - t).toFixed(2);
   } catch (e) {
+    if ((p.run || 0) !== run) return;
+    p.starting = false;
     p.status = "error";
     p.error = String((e && e.message) || e);
     warn(`плагин ${p.def.id} упал при запуске:`, e);
@@ -78,6 +84,8 @@ async function startPlugin(p, phase) {
 function stopPlugin(p) {
   try { if (p.def.stop) p.def.stop(p.ctx); } catch (e) { warn(`${p.def.id}: stop`, e); }
   runCleanups(p);
+  p.run = (p.run || 0) + 1;
+  p.starting = false;
   p.earlyDone = false;
   p.status = "off";
   p.error = null;
@@ -89,7 +97,7 @@ function stopPlugin(p) {
 plugins.define = (def) => {
   if (!def || !def.id) throw new Error("у плагина нет id");
   const old = registry.get(def.id);
-  if (old && old.status === "running") stopPlugin(old);
+  if (old && (old.status === "running" || old.earlyDone)) stopPlugin(old);
   const p = { def, status: "off", error: null, startMs: 0, cleanups: [], earlyDone: false };
   p.ctx = makeCtx(p);
   registry.set(def.id, p);
@@ -133,6 +141,8 @@ const USER_KEY = "user-plugins";
 plugins.userList = () => settings.get(USER_KEY, []);
 plugins.installUser = (entry) => {
   // entry: { id, name, source: url|"file", code }
+  const same = registry.get(entry.id);
+  if (same && !same.user) throw new Error(`плагин «${entry.id}» уже есть в Rafferty`);
   plugins.removeUser(entry.id);
   const list = plugins.userList();
   list.push(entry);

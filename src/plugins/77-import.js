@@ -8,7 +8,7 @@ plugins.define({
   category: "tools",
   icon: "import",
   tags: ["импорт", "яндекс", "vk", "перенос", "плейлист"],
-  description: "Перенесите плейлист из Яндекс Музыки по ссылке или из VK, Apple Music, YouTube Music — вставив список «Исполнитель — Трек». Rafferty найдёт треки в Spotify и создаст плейлист. Вкладка «Перенос» в меню Rafferty.",
+  description: "Переносит плейлисты в Spotify: из Яндекс Музыки по ссылке, из VK, Apple Music и YouTube Music по списку песен.",
   settings: [],
 
   start(ctx) {
@@ -46,7 +46,7 @@ plugins.define({
     const loadYandex = async (link) => {
       const y = yandexApi(link);
       const r = await fetch(`${AUDIO_URL}/fetch?url=${encodeURIComponent(y.url)}`, { cache: "no-store" }).catch(() => null);
-      if (!r) throw new Error("аудиомодуль не отвечает: ссылку Яндекса загружает он");
+      if (!r) throw new Error("звуковой модуль Rafferty не отвечает, а ссылку загружает он");
       const j = await r.json();
       if (j.ok === false) throw new Error(/404/.test(j.error) ? "плейлист не найден или он закрытый (откройте доступ по ссылке)" : j.error);
       const res = j.result || {};
@@ -196,7 +196,7 @@ plugins.define({
         const rows = job.items.map((it) => {
           const cb = h("input", { type: "checkbox" });
           cb.checked = it.keep;
-          cb.addEventListener("change", () => { it.keep = cb.checked; paint(); });
+          cb.addEventListener("change", () => { it.keep = cb.checked; paint(it); });
           const dst = h("div", { class: "dst" });
           const row = h("div", { class: "raf-imp-row" }, cb, h("div", { class: "src", title: `${it.artist} — ${it.title}` }, (it.artist ? it.artist + " — " : "") + it.title), dst);
           row._p = () => {
@@ -208,13 +208,16 @@ plugins.define({
         });
         list.append(...rows);
         const actions = h("div", { class: "raf-row" });
-        const paint = () => {
-          rows.forEach((r) => r._p());
+        const paint = (it) => {
+          // Обновляем только строку, которая изменилась: список бывает на тысячу песен
+          if (it) { const r = rows[job.items.indexOf(it)]; if (r) r._p(); } else rows.forEach((r) => r._p());
           const found = job.items.filter((x) => x.match).length, chosen = job.items.filter((x) => x.match && x.keep).length;
           bar.style.width = (job.done / job.items.length) * 100 + "%";
           sum.textContent = job.running ? `Ищу: ${job.done} из ${job.items.length}…` : `Найдено ${found} из ${job.items.length}, выбрано ${chosen}`;
-          actions.querySelectorAll("button").forEach((b) => (b.disabled = job.running || !chosen || job.saving));
+          actions.querySelectorAll("button:not(.is-cancel)").forEach((b) => (b.disabled = job.running || !chosen || !!job.saving));
         };
+        const cancel = ui.button("Отмена", () => { if (job && job.saving) return; job = null; render(); });
+        cancel.classList.add("is-cancel");
         const uris = () => job.items.filter((x) => x.match && x.keep).map((x) => x.match.uri);
         actions.append(
           ui.button("Создать плейлист", async () => {
@@ -227,7 +230,7 @@ plugins.define({
             try { await addToLiked(uris()); R.toast(`В Любимые добавлено ${uris().length}`); job = null; render(); }
             catch (e) { R.toast("Не получилось: " + e.message, { ms: 4000 }); job.saving = false; paint(); }
           }, { iconName: "heart" }),
-          ui.button("Отмена", () => { job = null; render(); }));
+          cancel);
         job.paint = paint;
         paint();
         return [h("div", { class: "raf-row" }, name), h("div", { class: "raf-imp-bar" }, bar), sum, list, actions];
@@ -246,12 +249,12 @@ plugins.define({
           const it = j.items[i++];
           try { it.match = await search(it); } catch (e) { it.match = null; warn("импорт: поиск", e.message); }
           j.done++;
-          if (j.paint) j.paint();
+          if (job === j && j.paint) j.paint(it);
         }
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
       j.running = false;
-      if (j.paint) j.paint();
+      if (job === j && j.paint) j.paint();
     };
 
     if (DEV) R.devTests.import = async () => {

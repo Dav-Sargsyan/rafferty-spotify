@@ -35,7 +35,7 @@ plugins.define({
   category: "tools",
   icon: "shield",
   tags: ["реклама", "чистый интерфейс"],
-  description: "Убирает баннеры, рекламные карточки и видео-рекламу, отключает рекламные модули клиента. Если аудиореклама всё же прорвалась, на её время выключает звук. Статус аккаунта не подменяется.",
+  description: "Убирает баннеры, рекламные карточки и видео, отключает рекламу между треками. Если ролик всё же прозвучит, звук на это время выключится.",
   settings: [
     { key: "hideUpsell", type: "toggle", label: "Скрыть кнопки «Premium»", default: true },
     { key: "muteAds", type: "toggle", label: "Глушить прорвавшуюся аудиорекламу", default: true },
@@ -71,24 +71,46 @@ plugins.define({
 
     // Рекламные слоты клиента (аудиореклама между треками, баннеры): выключаем каждый слот,
     // ставим интервал показа 0 и пустой адрес рекламного сервера, очищаем уже загруженное.
-    // Так же делают блокировщики Spicetify; подписка на слот ловит новые попытки.
+    // Подписка на слот ловит новые попытки.
     const slotsState = { slots: [], settingsClient: false, slotsClient: false, errors: [] };
     const am = () => R.platform && R.platform.getAdManagers && R.platform.getAdManagers();
     const coreConn = () => { const a = am(); return a && ((a.audio && a.audio.inStreamApi && a.audio.inStreamApi.adsCoreConnector) || (a.inStreamApi && a.inStreamApi.adsCoreConnector)); };
     let settingsClient = null, slotsClient = null;
+    let searched = 0;
     const findClients = () => {
-      if (!settingsClient) { const m = modules.find((e) => e.settingsClient && typeof e.settingsClient.updateSlotEnabled === "function"); settingsClient = m && m.settingsClient; }
-      if (!slotsClient) { const m = modules.find((e) => e.slotsClient && typeof e.slotsClient.clearAllAds === "function"); slotsClient = m && m.slotsClient; }
+      if (settingsClient && slotsClient) return;
+      // Обход всех модулей Spotify небыстрый: делаем один проход за всё сразу и не чаще раза в минуту
+      if (searched && performance.now() - searched < 60000) return;
+      searched = performance.now();
+      let SettingsC = null, SlotsC = null;
+      modules.find((e) => {
+        if (typeof e === "function") {
+          const id = e.SERVICE_ID;
+          if (typeof id !== "string") return false;
+          if (/^spotify\.ads\.esperanto\.(settings\.)?proto\.Settings$/.test(id)) SettingsC = e;
+          else if (/^spotify\.ads\.esperanto\.(slots\.)?proto\.Slots$/.test(id)) SlotsC = e;
+        } else {
+          if (!settingsClient && e.settingsClient && typeof e.settingsClient.updateSlotEnabled === "function") settingsClient = e.settingsClient;
+          if (!slotsClient && e.slotsClient && typeof e.slotsClient.clearAllAds === "function") slotsClient = e.slotsClient;
+        }
+        return !!(settingsClient || SettingsC) && !!(slotsClient || SlotsC);
+      });
       // Готовых экземпляров нет — создаём клиенты сервисов рекламы поверх транспорта Esperanto
       const transport = R.svc("EsperantoTransport");
-      const make = (re) => { const C = modules.find((e) => typeof e === "function" && typeof e.SERVICE_ID === "string" && re.test(e.SERVICE_ID)); try { return C && transport ? new C(transport) : null; } catch (e) { err(e); return null; } };
-      if (!settingsClient) settingsClient = make(/^spotify\.ads\.esperanto\.(settings\.)?proto\.Settings$/);
-      if (!slotsClient) slotsClient = make(/^spotify\.ads\.esperanto\.(slots\.)?proto\.Slots$/);
+      const make = (C) => { try { return C && transport ? new C(transport) : null; } catch (e) { err(e); return null; } };
+      if (!settingsClient) settingsClient = make(SettingsC);
+      if (!slotsClient) slotsClient = make(SlotsC);
       slotsState.settingsClient = !!settingsClient; slotsState.slotsClient = !!slotsClient;
     };
     const err = (e) => { if (slotsState.errors.length < 6) slotsState.errors.push(String(e && e.message || e).slice(0, 80)); };
+    const killedAt = new Map();
+    let alive = true;   // подписки на слоты Spotify не отменить: после выключения плагина они просто молчат
+    ctx.onStop(() => { alive = false; });
     const killSlot = async (slotId) => {
       if (!slotId) return;
+      // Отключение слота само порождает его события: без паузы получился бы бесконечный круг
+      if (performance.now() - (killedAt.get(slotId) ?? -1e9) < 1500) return;
+      killedAt.set(slotId, performance.now());
       try { const c = coreConn(); c && c.clearSlot && c.clearSlot(slotId); } catch (e) { err(e); }
       try { slotsClient && (await slotsClient.clearAllAds({ slotId })); } catch (e) { err(e); }
       if (!settingsClient) return;
@@ -115,7 +137,7 @@ plugins.define({
       for (const id of ids) {
         await killSlot(id);
         if (c && c.subscribeToSlot && !subscribed.has(id)) {
-          try { c.subscribeToSlot(id, (d) => { const sid = (d && d.adSlotEvent && d.adSlotEvent.slotId) || id; killSlot(sid); disableManagers(); }); subscribed.add(id); } catch (e) { err(e); }
+          try { c.subscribeToSlot(id, (d) => { if (!alive) return; const sid = (d && d.adSlotEvent && d.adSlotEvent.slotId) || id; killSlot(sid); disableManagers(); }); subscribed.add(id); } catch (e) { err(e); }
         }
       }
       // Меньше накопленного «времени без рекламы» — реже запрос аудиорекламы
@@ -126,31 +148,37 @@ plugins.define({
       } catch (e) { err(e); }
       try { const a = am(); if (a && a.audio) a.audio.isNewAdsNpvEnabled = false; } catch {}
     };
-    blockSlots();
+    let blocking = false;
+    const blockAgain = async () => { if (blocking) return; blocking = true; try { await blockSlots(); } catch (e) { err(e); } finally { blocking = false; } };
+    blockAgain();
     // Если реклама всё же началась — ещё раз гасим слоты (клиент мог их пересоздать)
-    ctx.on(player, "update", (s) => { if (player.isAd(s)) blockSlots(); });
+    ctx.on(player, "update", (s) => { if (player.isAd(s)) blockAgain(); });
 
     // Страховка: глушим звук, пока играет реклама
     const pb = R.svc("PlaybackAPI");
     let mutedFrom = null;
+    // Spotify закрыли во время рекламы: громкость осталась на нуле, возвращаем
+    const lost = ctx.get("mutedFrom");
+    if (Number.isFinite(lost) && pb && !player.isAd(player.state)) { Promise.resolve(pb.setVolume(lost)).catch(() => {}); ctx.set("mutedFrom", undefined); }
     ctx.on(player, "update", async (s) => {
-      if (!ctx.get("muteAds") || !pb) return;
-      const ad = player.isAd(s);
+      if (!pb) return;
+      const ad = player.isAd(s) && ctx.get("muteAds");
       if (ad && mutedFrom === null) {
         // getVolume асинхронный: пока ждём ответ, помечаем «глушим» (-1)
         mutedFrom = -1;
-        const v = Number(await pb.getVolume());
+        const v = Number(await Promise.resolve(pb.getVolume()).catch(() => 1));
         if (mutedFrom !== -1) return;          // реклама кончилась, пока ждали
         mutedFrom = Number.isFinite(v) ? v : 1;
+        ctx.set("mutedFrom", mutedFrom);
         stats.muted++;
         await pb.setVolume(0);
       } else if (!ad && mutedFrom !== null) {
         const v = mutedFrom;
         mutedFrom = null;
-        if (v >= 0) await pb.setVolume(v);
+        if (v >= 0) { await pb.setVolume(v); ctx.set("mutedFrom", undefined); }
       }
     });
-    ctx.onStop(() => { if (mutedFrom !== null && mutedFrom >= 0 && pb) pb.setVolume(mutedFrom); });
+    ctx.onStop(() => { if (mutedFrom !== null && mutedFrom >= 0 && pb) { pb.setVolume(mutedFrom); ctx.set("mutedFrom", undefined); } });
 
     if (DEV) R.devTests.adblock = async () => {
       await sleep(1500);

@@ -9,12 +9,12 @@ plugins.define({
   category: "look",
   icon: "mini",
   tags: ["мини-плеер", "минимализм", "производительность"],
-  description: "Только обложка, название, прогресс и кнопки — ничего лишнего, интерфейс Spotify под ним не рисуется и не нагружает компьютер. Ctrl+Shift+M или кнопка вверху, слева от аватарки. Space — пауза, ←/→ — перемотка, ↑/↓ — громкость, Esc — выйти.",
+  description: "Оставляет только обложку, название и управление. Остальной интерфейс в это время не рисуется, а лишняя память освобождается.",
   settings: [
     { key: "bg", type: "select", label: "Фон", default: "color", options: [{ value: "color", label: "Цвет обложки (легче всего)" }, { value: "cover", label: "Размытая обложка" }, { value: "black", label: "Чёрный" }] },
     { key: "progress", type: "toggle", label: "Полоса прогресса", default: true },
     { key: "volume", type: "toggle", label: "Громкость", default: true },
-    { key: "lite", type: "toggle", label: "Освобождать память", default: true, hint: "Spotify уходит на пустую страницу и закрывает правую панель, а аудиомодуль возвращает Windows неиспользуемую память (около 1 ГБ → меньше 100 МБ). При выходе всё возвращается как было" },
+    { key: "lite", type: "toggle", label: "Освобождать память", default: true, hint: "Spotify отдаёт Windows память, которая в этом режиме не нужна. После выхода всё возвращается как было" },
     { key: "button", type: "toggle", label: "Кнопка в верхней панели", default: true, hint: "Слева от аватарки" },
   ],
 
@@ -23,12 +23,12 @@ plugins.define({
     let root = null, els = {}, unsubs = [];
 
     ctx.css(`
-html.raf-compact-on body > *:not(.raf-compact):not(#raf-toasts):not(.raf-lyrics):not(#raf-hub):not(.raf-popover):not(script):not(style) { content-visibility: hidden; visibility: hidden; }
+html.raf-compact-on body > *:not(.raf-compact):not(#raf-toasts):not(.raf-lyrics):not(#raf-hub):not(.raf-popover):not(.raf-wv-modal):not(script):not(style) { content-visibility: hidden; visibility: hidden; }
 .raf-compact { position: fixed; inset: 0; z-index: 7900; display: grid; place-items: center; overflow: hidden; color: #fff; font-family: var(--raf-font);
   background: color-mix(in srgb, var(--cm-avg, #1a1726) 55%, #050507); opacity: 0; transition: opacity .25s, background-color .8s; }
 .raf-compact.raf-in { opacity: 1; }
 .raf-compact[data-bg="black"] { background: #000; }
-.raf-cm-bgimg { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(70px) saturate(1.5) brightness(.5); opacity: 0; transition: opacity .6s; }
+.raf-cm-bgimg { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; opacity: 0; transition: opacity .6s; }
 .raf-compact[data-bg="cover"] .raf-cm-bgimg { opacity: 1; }
 .raf-cm-top { position: absolute; top: 0; left: 0; right: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 150px 0 var(--ly-top-left, 142px); -webkit-app-region: drag; z-index: 2; }
 .raf-cm-top button { -webkit-app-region: no-drag; }
@@ -76,7 +76,8 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
       const it = player.item();
       if (!root || !it) return;
       const big = R.imageUrl(it, "xlarge");
-      if (big && els.cover.src !== big) { els.cover.src = big; els.bg.src = big; }
+      if (big && els.cover.src !== big) els.cover.src = big;
+      if (big && ctx.get("bg") === "cover" && els.bg.dataset.url !== big) { els.bg.dataset.url = big; R.softCover(big, els.bg, { blur: 70, saturate: 1.5, brightness: 0.5 }).catch(() => {}); }
       els.title.textContent = it.name || "";
       els.artist.textContent = player.artists(it);
       els.dur.textContent = fmt(player.duration());
@@ -103,7 +104,7 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
       root.classList.toggle("no-progress", !ctx.get("progress"));
       root.classList.toggle("no-volume", !ctx.get("volume"));
     };
-    ["bg", "progress", "volume"].forEach((k) => ctx.onSetting(k, applyOptions));
+    ["bg", "progress", "volume"].forEach((k) => ctx.onSetting(k, () => { applyOptions(); renderTrack(); }));
 
     // Выгрузка интерфейса: страница (картинки, сетки карточек) и правая панель (видео, обложки)
     // размонтируются React-ом, и память под них освобождается. При выходе возвращаем как было.
@@ -139,7 +140,7 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
     const open = () => {
       if (root) return;
       els = {};
-      els.bg = h("img", { class: "raf-cm-bgimg", alt: "" });
+      els.bg = h("canvas", { class: "raf-cm-bgimg" });
       els.cover = h("img", { class: "raf-cm-cover", alt: "" });
       els.title = h("div", { class: "raf-cm-title" });
       els.artist = h("div", { class: "raf-cm-artist" });
@@ -205,7 +206,7 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
 
     // Клавиши внутри компакт-режима (не мешают полям ввода и окнам Rafferty поверх)
     ctx.listen(window, "keydown", (e) => {
-      if (!root || e.ctrlKey || e.altKey || e.metaKey || document.querySelector(".raf-lyrics, #raf-hub")) return;
+      if (!root || e.ctrlKey || e.altKey || e.metaKey || document.querySelector(".raf-lyrics, #raf-hub, .raf-wv-modal")) return;
       const k = e.key;
       const act = { " ": () => player.toggle(), Escape: close, ArrowLeft: () => player.seek(player.position() - 5000), ArrowRight: () => player.seek(player.position() + 5000),
         ArrowUp: () => setVol(Number(els.vol.value) / 100 + 0.05), ArrowDown: () => setVol(Number(els.vol.value) / 100 - 0.05) }[k];

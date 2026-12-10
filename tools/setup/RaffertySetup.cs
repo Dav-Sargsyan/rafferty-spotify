@@ -126,15 +126,36 @@ namespace Rafferty.Setup
         {
             File.WriteAllText(Path.Combine(Home, "rafferty-spotify.cmd"),
                 "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0rafferty.ps1\" %*\r\n", Encoding.ASCII);
-            string path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
+            RegistryValueKind kind;
+            string path = ReadUserPath(out kind);
             foreach (string p in path.Split(';')) if (string.Equals(p.Trim().TrimEnd('\\'), Home, StringComparison.OrdinalIgnoreCase)) return;
-            Environment.SetEnvironmentVariable("Path", path.TrimEnd(';') + (path.Length > 0 ? ";" : "") + Home, EnvironmentVariableTarget.User);
+            WriteUserPath(path.TrimEnd(';') + (path.Length > 0 ? ";" : "") + Home, kind);
+        }
+
+        // Path пользователя читаем как есть: иначе ссылки вида %USERPROFILE% в нём превратились бы в обычный текст
+        static string ReadUserPath(out RegistryValueKind kind)
+        {
+            kind = RegistryValueKind.ExpandString;
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey("Environment"))
+            {
+                if (k == null) return "";
+                string v = k.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                if (v == null) return "";
+                kind = k.GetValueKind("Path");
+                return v;
+            }
+        }
+        static void WriteUserPath(string value, RegistryValueKind kind)
+        {
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey("Environment")) k.SetValue("Path", value, kind);
+            Environment.SetEnvironmentVariable("RaffertyPathChanged", null, EnvironmentVariableTarget.User);   // оповещает Windows, что Path изменился
         }
 
         public static void RemoveCommand()
         {
-            string path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
-            if (path == null) return;
+            RegistryValueKind kind;
+            string path = ReadUserPath(out kind);
+            if (path.Length == 0) return;
             StringBuilder sb = new StringBuilder();
             bool changed = false;
             foreach (string p in path.Split(';'))
@@ -144,7 +165,7 @@ namespace Rafferty.Setup
                 if (sb.Length > 0) sb.Append(';');
                 sb.Append(p);
             }
-            if (changed) Environment.SetEnvironmentVariable("Path", sb.ToString(), EnvironmentVariableTarget.User);
+            if (changed) WriteUserPath(sb.ToString(), kind);
         }
 
         // Строка в «Параметры → Приложения → Установленные приложения»

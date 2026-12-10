@@ -6,14 +6,14 @@ plugins.define({
   category: "look",
   icon: "metronome",
   enabledByDefault: false,
-  description: "Справа от времени песни показывает темп в ударах в минуту и тональность, например «128 BPM, ля минор». Пригодится диджеям, музыкантам и для тренировок.",
+  description: "Показывает темп и тональность песни рядом с её длительностью. Пригодится диджеям, музыкантам и на тренировках.",
   settings: [
     { key: "notes", type: "select", label: "Как писать тональность", default: "ru", options: [{ value: "ru", label: "ля минор" }, { value: "en", label: "Am" }, { value: "camelot", label: "8A (Camelot, для диджеев)" }] },
   ],
 
   start(ctx) {
     ctx.css(`.raf-bpm { position: absolute; left: calc(100% + 10px); top: 0; white-space: nowrap; font: 500 12px/17px var(--raf-font); color: var(--text-subdued, #b3b3b3); font-variant-numeric: tabular-nums; pointer-events: none; }
-:has(> .raf-bpm) { position: relative; }
+.raf-bpm-box { position: relative; }
 @media (max-width: 1250px) { .raf-bpm { display: none; } }`);
     const RU = ["до", "до♯", "ре", "ре♯", "ми", "фа", "фа♯", "соль", "соль♯", "ля", "ля♯", "си"];
     const EN = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -34,7 +34,7 @@ plugins.define({
     const el = h("span", { class: "raf-bpm" });
     const mount = () => {
       const d = document.querySelector('[data-testid="playback-duration"]');
-      if (d && d.parentElement && el.parentElement !== d.parentElement) d.parentElement.append(el);
+      if (d && d.parentElement && el.parentElement !== d.parentElement) { d.parentElement.classList.add("raf-bpm-box"); d.parentElement.append(el); }
     };
     const paint = async () => {
       const it = player.item();
@@ -48,7 +48,7 @@ plugins.define({
     ctx.watch('[data-testid="playback-duration"]', mount);
     ctx.on(player, "songchange", paint);
     ctx.onSetting("notes", paint);
-    ctx.onStop(() => el.remove());
+    ctx.onStop(() => { if (el.parentElement) el.parentElement.classList.remove("raf-bpm-box"); el.remove(); });
     paint();
   },
 });

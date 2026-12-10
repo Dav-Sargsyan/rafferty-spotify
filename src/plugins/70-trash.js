@@ -7,7 +7,7 @@ plugins.define({
   category: "sound",
   icon: "trash",
   tags: ["пропуск", "skip", "бан", "explicit"],
-  description: "Скройте трек или исполнителя — Spotify будет пропускать их везде: в плейлистах, радио, миксах. Плюс автопропуск по правилам: explicit, ремиксы, live, sped up / slowed, слишком короткие. Кнопка у плеера и Ctrl+Shift+D.",
+  description: "Пропускает скрытые вами треки и исполнителей в плейлистах, радио и миксах. По правилам может пропускать и ремиксы, концертные записи, ускоренные версии и слишком короткие треки.",
   settings: [
     { key: "explicit", type: "toggle", label: "Пропускать explicit (18+)", default: false },
     { key: "remix", type: "toggle", label: "Пропускать ремиксы", default: false },
@@ -47,12 +47,15 @@ plugins.define({
     const check = () => {
       const item = player.item();
       const why = reason(item);
+      // На паузе не переключаем: пропуск сам включил бы музыку (например, при запуске Spotify)
+      if (player.state && player.state.isPaused) return;
       if (!why || skipping === item.uri) return;
       skipping = item.uri;
       player.next();
       if (ctx.get("toast")) R.toast(`Пропущено: ${item.name} — ${why}`, { ms: 2200 });
     };
     ctx.on(player, "songchange", () => { skipping = null; check(); });
+    ctx.on(player, "playpause", check);
 
     const banTrack = (item = player.item()) => {
       if (!item || !item.uri) return;
@@ -64,7 +67,8 @@ plugins.define({
       if (!a || !a.uri) return;
       if (!artists().some((x) => x.uri === a.uri)) save("artists", [...artists(), { uri: a.uri, name: a.name }]);
       R.toast(`${a.name}: исполнитель в корзине`);
-      player.next();
+      const now = player.item();
+      if (now && (now.artists || []).some((x) => x.uri === a.uri)) player.next();
     };
 
     // Кнопка у плеера
@@ -89,7 +93,9 @@ plugins.define({
       while (col.parentElement && !col.parentElement.contains(controls)) col = col.parentElement;
       return col.parentElement ? col : null;
     };
+    let alive = true;
     const mount = () => {
+      if (!alive) return;
       const col = leftColumn();
       if (!col) return;
       const add = col.querySelector('[data-testid="add-button"], button[aria-checked], button[aria-label*="Liked" i], button[aria-label*="любим" i], button[aria-label*="медиатек" i]');
@@ -102,7 +108,7 @@ plugins.define({
     };
     ctx.watch(TITLE, () => mount());
     ctx.on(player, "songchange", () => setTimeout(mount, 300));
-    ctx.onStop(() => { btn.remove(); ui.closePopover(); });
+    ctx.onStop(() => { alive = false; btn.remove(); ui.closePopover(); });
     ctx.hotkey("ctrl+shift+d", () => banTrack(), "Текущий трек в корзину");
 
     // Панель в карточке: что в корзине
@@ -112,7 +118,7 @@ plugins.define({
         const t = tracks(), a = artists();
         const row = (label, onRemove) => h("div", { class: "raf-listrow" }, h("span", null, label), ui.button("Вернуть", onRemove));
         box.replaceChildren(
-          h("div", { class: "raf-setting-label" }, `В корзине: ${t.length} треков, ${a.length} исполнителей`),
+          h("div", { class: "raf-setting-label" }, `В корзине треков: ${t.length}, исполнителей: ${a.length}`),
           ...a.map((x) => row("👤 " + x.name, () => save("artists", artists().filter((y) => y.uri !== x.uri)))),
           ...t.map((x) => row(`♪ ${x.name} — ${x.artist}`, () => save("tracks", tracks().filter((y) => y.uri !== x.uri)))));
       };

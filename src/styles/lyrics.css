@@ -24,7 +24,6 @@
 .raf-ly-bgimg {
   position: absolute; left: -15%; top: -15%; width: 130%; height: 130%;
   object-fit: cover;
-  filter: blur(var(--ly-bgblur, 90px)) saturate(1.7) brightness(0.62);
   transform: translateZ(0);
   opacity: 0;
   transition: opacity 0.9s;

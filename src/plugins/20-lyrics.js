@@ -52,9 +52,9 @@ async function fromLrclib(item, durationMs) {
 let spotifyLyricsBlocked = false;
 async function fromSpotify(item) {
   if (spotifyLyricsBlocked) return null;
-  const id = item.uri && item.uri.split(":")[2];
+  const id = /^spotify:track:(\w+)$/.exec(item.uri);
   if (!id) return null;
-  const r = await R.spotifyFetch(`https://spclient.wg.spotify.com/color-lyrics/v2/track/${id}?format=json&vocalRemoval=false&market=from_token`);
+  const r = await R.spotifyFetch(`https://spclient.wg.spotify.com/color-lyrics/v2/track/${id[1]}?format=json&vocalRemoval=false&market=from_token`);
   if (r.status === 401 || r.status === 403) { spotifyLyricsBlocked = true; return null; }
   if (!r.ok) return null;
   const j = await r.json();
@@ -77,7 +77,7 @@ const withRetry = async (fn) => {
 // Синхронизированный текст важнее: если первый источник дал только простой текст,
 // спрашиваем второй и берём синхронизированный, если он есть.
 function getLyrics(item, durationMs) {
-  if (!item || !item.uri) return Promise.resolve(null);
+  if (!item || !item.uri || !/^spotify:(track|local):/.test(item.uri)) return Promise.resolve(null);   // реклама и подкасты
   if (lyricsCache.has(item.uri)) return lyricsCache.get(item.uri);
   const p = (async () => {
     let fallback = null;
@@ -99,7 +99,7 @@ function getLyrics(item, durationMs) {
   return p;
 }
 
-// Волна громкости из анализа трека Spotify (тот же источник, что у Spicetify getAudioData)
+// Волна громкости из анализа трека Spotify
 const waveCache = new Map();
 function getWave(item, n = 110) {
   const id = item && item.uri && item.uri.split(":")[2];
@@ -139,7 +139,7 @@ plugins.define({
   category: "look",
   icon: "mic",
   tags: ["тексты", "синхронизация", "LRCLIB"],
-  description: "Синхронизированные тексты на весь экран: размытая обложка или живой градиент на фоне, плавная прокрутка, строка заливается по ходу пения, клик по строке перематывает трек. Открывается кнопкой в панели плеера или Ctrl+Shift+L.",
+  description: "Текст песни на весь экран. Строки подсвечиваются вместе с голосом, клик по строке перематывает к ней. Шрифт, фон и расположение настраиваются прямо в окне текста.",
   settings: [
     { key: "fontSize", type: "slider", label: "Размер текста", min: 24, max: 72, step: 2, default: 42, format: (v) => v + " px", hidden: true },
     { key: "align", type: "select", label: "Выравнивание", default: "left", options: [{ value: "left", label: "По левому краю" }, { value: "center", label: "По центру" }], hidden: true },
@@ -187,7 +187,7 @@ plugins.define({
 
     // ---------- Разметка ----------
     const build = () => {
-      els.bgImg = h("img", { class: "raf-ly-bgimg", alt: "", decoding: "async" });
+      els.bgImg = h("canvas", { class: "raf-ly-bgimg" });
       els.cover = h("img", { class: "raf-ly-cover", alt: "", decoding: "async" });
       els.title = h("div", { class: "raf-ly-title" });
       els.artist = h("div", { class: "raf-ly-artist" });
@@ -247,7 +247,9 @@ plugins.define({
       els.scroller.addEventListener("wheel", (e) => {
         if (!data || !data.synced) return;
         manualUntil = performance.now() + 2500;
-        manualOffset += e.deltaY;
+        // Дальше первой и последней строки не уезжаем
+        const line = lines[Math.max(0, active)], base = line ? line.offsetTop + line.offsetHeight / 2 - els.scroller.clientHeight * 0.4 : 0;
+        manualOffset = clamp(manualOffset + e.deltaY, -Math.max(0, base), Math.max(0, els.lines.scrollHeight - els.scroller.clientHeight * 0.6 - base));
         applyScroll(false);
         clearTimeout(els.manualTimer);
         els.manualTimer = setTimeout(() => { manualOffset = 0; applyScroll(true); }, 2600);
@@ -274,7 +276,6 @@ plugins.define({
       st.setProperty("--ly-gap", ctx.get("gap") / 100);
       st.setProperty("--ly-dim", ctx.get("dim") / 100);
       st.setProperty("--ly-cover", ctx.get("coverSize") / 100);
-      st.setProperty("--ly-bgblur", ctx.get("bgBlur") + "px");
       st.setProperty("--ly-shade", ctx.get("shade") / 100);
       root.dataset.active = ctx.get("activeColor");
       root.dataset.side = ctx.get("side");
@@ -294,13 +295,26 @@ plugins.define({
     ctx.onSetting("progress", () => { applyOptions(); if (root) loadWave(player.item()); });
     ctx.onSetting("offset", () => { sync(true); paintTap(); });
 
+    // Фон-обложка: размывается один раз на песню
+    const paintBg = async () => {
+      const cv = els.bgImg, url = els.cover.src, blur = ctx.get("bgBlur");
+      if (!root || !url || ctx.get("background") !== "cover") return;
+      const soft = h("canvas");
+      try { await R.softCover(url, soft, { blur, size: Math.max(innerWidth, innerHeight) * 1.3 }); } catch { return; }
+      if (!root || els.bgImg !== cv || els.cover.src !== url || ctx.get("bgBlur") !== blur) return;
+      cv.width = soft.width; cv.height = soft.height;
+      cv.getContext("2d").drawImage(soft, 0, 0);
+    };
+    ctx.onSetting("bgBlur", paintBg);
+    ctx.onSetting("background", paintBg);
+
     // ---------- Трек ----------
     const renderTrack = async () => {
       const item = player.item();
       if (!root || !item) return;
       const big = R.imageUrl(item, "xlarge");
       const small = R.imageUrl(item, "small");
-      if (big && els.cover.src !== big) { els.cover.src = big; els.bgImg.src = big; }
+      if (big && els.cover.src !== big) { els.cover.src = big; paintBg(); }
       els.title.textContent = item.name || "";
       els.artist.textContent = player.artists(item);
       els.dur.textContent = fmtTime(player.duration());

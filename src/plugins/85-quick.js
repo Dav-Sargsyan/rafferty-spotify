@@ -6,7 +6,7 @@ plugins.define({
   category: "tools",
   icon: "copy",
   tags: ["копировать", "ссылка", "громкость"],
-  description: "Ctrl+Shift+C копирует «Исполнитель — Трек» со ссылкой, чтобы скинуть другу. Громкость в процентах рядом с ползунком, а колесо мыши над ползунком меняет её по 5%.",
+  description: "Копирует название и ссылку на песню по Ctrl+Shift+C, показывает громкость в процентах и меняет её колесом мыши.",
   settings: [
     { key: "volPct", type: "toggle", label: "Громкость в процентах", default: true },
     { key: "wheel", type: "toggle", label: "Колесо мыши меняет громкость", default: true },
@@ -21,8 +21,8 @@ plugins.define({
     const copy = async () => {
       const it = player.item();
       if (!it || !it.uri) return;
-      const id = it.uri.split(":")[2];
-      const link = `https://open.spotify.com/track/${id}`;
+      const [, type, id] = it.uri.split(":");
+      const link = `https://open.spotify.com/${type}/${id}`;
       const name = `${player.artists(it)} — ${it.name}`;
       const f = ctx.get("copyFormat");
       const text = f === "link" ? link : f === "name" ? name : `${name}\n${link}`;
@@ -57,7 +57,7 @@ plugins.define({
     const live = () => { if (dragging) { paint(); setTimeout(live, 120); } };
     ctx.listen(window, "pointerdown", (e) => {
       const t = e.target && e.target.closest && e.target.closest('[data-testid="volume-bar"], [data-testid="volume-bar-toggle-mute-button"]');
-      if (!t) return;
+      if (!t || dragging) return;
       dragging = true;
       live();
       repaint();

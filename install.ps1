@@ -47,9 +47,13 @@ try {
 # `rafferty-spotify` command
 $shim = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0rafferty.ps1`" %*`r`n"
 [IO.File]::WriteAllText((Join-Path $Dir 'rafferty-spotify.cmd'), $shim)
-$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+# Read the raw value so that %VARS% inside the user's Path stay as they are
+$envKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+$path = [string]$envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
 if (($path -split ';') -notcontains $Dir) {
-  [Environment]::SetEnvironmentVariable('Path', ($path.TrimEnd(';') + ";$Dir"), 'User')
+  $kind = if ($path) { $envKey.GetValueKind('Path') } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+  $envKey.SetValue('Path', ((@($path.TrimEnd(';'), $Dir) | Where-Object { $_ }) -join ';'), $kind)
+  [Environment]::SetEnvironmentVariable('RaffertyPathChanged', $null, 'User')  # tells Windows that Path has changed
   $env:Path += ";$Dir"
 }
 

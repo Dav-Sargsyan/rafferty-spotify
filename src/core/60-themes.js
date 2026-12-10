@@ -144,8 +144,25 @@ const themes = (R.themes = new Emitter());
 themes.list = THEMES;
 themes.fonts = FONTS;
 themes.currentId = () => settings.get("theme", "midnight");
-themes.custom = () => settings.get("theme:custom", { bg: "#0d0d12", accent: "#a78bfa" });
-themes.look = () => ({ ...LOOK_DEFAULTS, ...settings.get("theme:look", {}) });
+// Оформление приходит и из чужих кодов тем: проверяем всё, иначе одно кривое значение
+// сломало бы запуск Rafferty целиком
+const HEX = /^#[0-9a-f]{6}$/i;
+themes.custom = () => {
+  const c = settings.get("theme:custom", null), out = { bg: "#0d0d12", accent: "#a78bfa" };
+  if (c && typeof c === "object") for (const k of ["bg", "surface", "accent", "text", "sub"]) if (HEX.test(c[k])) out[k] = c[k];
+  return out;
+};
+const cleanLook = (x) => {
+  const L = { ...LOOK_DEFAULTS };
+  if (x && typeof x === "object") for (const k in LOOK_DEFAULTS) if (typeof x[k] === typeof LOOK_DEFAULTS[k]) L[k] = x[k];
+  if (!["theme", "gradient", "image", "cover"].includes(L.bgMode)) L.bgMode = "theme";
+  if (!HEX.test(L.grad2)) L.grad2 = LOOK_DEFAULTS.grad2;
+  for (const [k, a, b] of [["gradAngle", 0, 360], ["dim", 0, 100], ["blur", 0, 100], ["glass", 0, 100]]) L[k] = Number.isFinite(L[k]) ? clamp(L[k], a, b) : LOOK_DEFAULTS[k];
+  if (!/^(https?:\/\/|data:image\/)/i.test(L.image)) L.image = "";
+  L.font = L.font.replace(/["'\\;{}<>\r\n]/g, "");
+  return L;
+};
+themes.look = () => cleanLook(settings.get("theme:look", null));
 themes.setLook = (patch) => { settings.set("theme:look", { ...themes.look(), ...patch }); themes.apply(); };
 
 // Свой фон закрывают сплошные контейнеры Spotify между #main и #main-view (у них хешированные
@@ -192,10 +209,39 @@ if (DEV) {
 themes.setWallCover = (url) => {
   if (url === wallCover) return;
   wallCover = url;
-  // Обложка текущего трека для тем, которым она нужна
-  if (url) document.documentElement.style.setProperty("--raf-cover-url", `url("${String(url).replace(/["\\]/g, "")}")`);
   if (themes.look().bgMode === "cover") themes.apply();
+  themes.paintArt();
 };
+
+// Фон «Острова»: обложка, размытая один раз в маленьком canvas. Живой CSS-фильтр на весь экран
+// пересчитывался бы видеокартой в каждом кадре прокрутки.
+let artUrl = null;
+themes.paintArt = () => {
+  const url = wallCover;
+  if (!url || url === artUrl || document.documentElement.dataset.rafSkin !== "island" || themes.look().bgMode !== "theme") return;
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    if (url !== wallCover) return;
+    artUrl = url;
+    const c = h("canvas", { width: 192, height: 120 });
+    const g = c.getContext("2d");
+    g.filter = "blur(6.5px) saturate(1.6) brightness(0.5)";
+    g.drawImage(img, -14, -50, 220, 220);
+    try { addStyle("wall-art", `html[data-raf-skin="island"]:not([data-raf-wall]) body::before{background-image:url("${c.toDataURL()}")}`); } catch {}
+  };
+  img.src = url;
+};
+
+// Метки для тем: по ним стили находят панель плеера и правую панель без дорогих :has()
+const mark = (el, name) => { if (el && el.dataset.rafEl !== name) el.dataset.rafEl = name; };
+watch('[data-testid="now-playing-bar"]', (el) => mark(el.parentElement, "bar"));
+watch("#Desktop_PanelContainer_Id", (el) => {
+  const root = el.closest('[data-testid="root"]');
+  let col = el;
+  while (root && col && col.parentElement && col.parentElement.parentElement !== root) col = col.parentElement;
+  if (root && col) mark(col.firstElementChild, "side");
+});
 
 themes.resolve = (id) => {
   const t = THEMES.find((x) => x.id === id) || THEMES[1];
@@ -214,7 +260,7 @@ themes.resolve = (id) => {
 };
 
 let coverAccent = null;
-themes.setCoverAccent = (hex) => { coverAccent = hex; themes.apply(); };
+themes.setCoverAccent = (hex) => { if (hex === coverAccent) return; coverAccent = hex; themes.apply(); };
 
 themes.apply = (id = themes.currentId()) => {
   const base = themes.resolve(id);
@@ -236,6 +282,7 @@ themes.apply = (id = themes.currentId()) => {
   addStyle("skin", (light ? STYLES.light : "") + (skin ? STYLES["skin-" + skin] || "" : ""));
   addStyle("user-css", L.css || "");
   themes.emit("change", id);
+  themes.paintArt();
 };
 
 themes.set = (id) => { settings.set("theme", id); themes.apply(id); };
@@ -253,10 +300,17 @@ themes.exportCode = () => {
 themes.importCode = (code) => {
   const m = String(code).trim().match(/^RAFTHEME:([A-Za-z0-9+/=]+)$/);
   if (!m) throw new Error("Это не код темы Rafferty");
-  const d = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+  let d;
+  try { d = JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch { throw new Error("Код темы повреждён"); }
   if (!d || d.v !== 1) throw new Error("Неизвестная версия кода темы");
   if (d.custom && /^#[0-9a-f]{6}$/i.test(d.custom.bg) && /^#[0-9a-f]{6}$/i.test(d.custom.accent)) settings.set("theme:custom", d.custom);
-  if (d.look) settings.set("theme:look", { ...LOOK_DEFAULTS, ...d.look });
+  if (d.look) {
+    const look = cleanLook(d.look);
+    // Чужой CSS не должен ничего загружать из интернета, чужая картинка — только по https
+    if (/url\s*\(|image-set|@import|@font-face|\\/i.test(look.css)) look.css = "";
+    if (!/^https:\/\//i.test(look.image)) look.image = "";
+    settings.set("theme:look", look);
+  }
   settings.set("theme:coverAccent", !!d.coverAccent);
   themes.set(THEMES.some((t) => t.id === d.theme) ? d.theme : "custom");
 };

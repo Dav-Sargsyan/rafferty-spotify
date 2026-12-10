@@ -98,6 +98,19 @@ function Write-Entry($zip, $name, [byte[]]$bytes) {
   try { $s.Write($bytes, 0, $bytes.Length) } finally { $s.Dispose() }
 }
 
+# Архив правится в копии и заменяется готовым: если всё оборвётся на полпути, Spotify останется целым
+function Edit-Spa([scriptblock]$Edit) {
+  $tmp = "$Spa.rafferty"
+  Copy-Item $Spa $tmp -Force
+  try {
+    $zip = [System.IO.Compression.ZipFile]::Open($tmp, [System.IO.Compression.ZipArchiveMode]::Update)
+    try { & $Edit $zip } finally { $zip.Dispose() }
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($tmp)
+    try { if (-not (Read-Entry $zip 'index.html')) { throw 'новый xpui.spa не читается' } } finally { $zip.Dispose() }
+    [System.IO.File]::Replace($tmp, $Spa, [NullString]::Value)
+  } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+}
+
 function Add-Patch([string]$html) {
   if ($html.Contains($Marker)) { return $html }
   $i = $html.IndexOf('<head>')
@@ -179,13 +192,13 @@ function Install {
       Write-Step "Резервная копия xpui.spa ($ver)"
     }
 
-    $zip = [System.IO.Compression.ZipFile]::Open($Spa, [System.IO.Compression.ZipArchiveMode]::Update)
-    try {
+    Edit-Spa {
+      param($zip)
       $html = Read-Entry $zip 'index.html'
       Write-Entry $zip 'index.html' $Utf8.GetBytes((Add-Patch $html))
       @($zip.Entries | Where-Object { $_.FullName -like 'rafferty/*' }) | ForEach-Object { $_.Delete() }
       foreach ($f in $files) { Write-Entry $zip "rafferty/$($f.Rel)" ([System.IO.File]::ReadAllBytes($f.Full)) }
-    } finally { $zip.Dispose() }
+    }
   }
   else {
     # Распакованный xpui (так его оставляют некоторые моды)
@@ -268,6 +281,7 @@ function Update {
   $rf = Join-Path $RaffHome 'repo.txt'
   if (Test-Path $rf) { $repo = (Get-Content $rf -Raw).Trim() }
   if ($env:RAFFERTY_REPO) { $repo = $env:RAFFERTY_REPO }
+  if ($repo -notmatch '^[\w.-]+/[\w.-]+$') { $repo = $DefaultRepo }
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $headers = @{ 'User-Agent' = 'rafferty-updater' }
   try { $rel = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -UseBasicParsing }
@@ -288,6 +302,10 @@ function Update {
   $zipA = $rel.assets | Where-Object { $_.name -eq 'rafferty.zip' }
   $sumA = $rel.assets | Where-Object { $_.name -eq 'rafferty.zip.sha256' }
   if (-not $zipA -or -not $sumA) { Write-Log 'update: в релизе нет rafferty.zip'; return }
+  # Качаем только с GitHub и только файлы этого репозитория
+  foreach ($a in @($zipA, $sumA)) {
+    if (-not "$($a.browser_download_url)".StartsWith("https://github.com/$repo/releases/download/", [StringComparison]::OrdinalIgnoreCase)) { Write-Log 'update: неожиданный адрес файла, отмена'; return }
+  }
   $tmp = Join-Path $env:TEMP ('rafferty-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory $tmp | Out-Null
   try {
@@ -308,7 +326,7 @@ function Update {
     # Дальше — уже новым установщиком: Spotify не закрываем, модуль перезапускаем
     $ps = Join-Path $RaffHome 'rafferty.ps1'
     & powershell -NoProfile -ExecutionPolicy Bypass -File $ps install -NoKill
-    Write-Log "update: установлена $latest"
+    if ($LASTEXITCODE -eq 0) { Write-Log "update: установлена $latest" } else { Write-Log "update: файлы $latest скачаны, но Spotify не пропатчен (код $LASTEXITCODE)" }
   } catch {
     Write-Log "update: ошибка: $($_.Exception.Message)"
   } finally {
@@ -318,15 +336,16 @@ function Update {
 }
 
 function Uninstall {
-  Test-Spotify
+  # Spotify могли удалить раньше: Rafferty всё равно должен удаляться
+  $hasSpotify = Test-Path $SpotifyExe
   Stop-Spotify | Out-Null
   if (Test-Path $Spa) {
-    $zip = [System.IO.Compression.ZipFile]::Open($Spa, [System.IO.Compression.ZipArchiveMode]::Update)
-    try {
+    Edit-Spa {
+      param($zip)
       $html = Read-Entry $zip 'index.html'
       if ($html.Contains($Marker)) { Write-Entry $zip 'index.html' $Utf8.GetBytes((Remove-Patch $html)) }
       @($zip.Entries | Where-Object { $_.FullName -like 'rafferty/*' }) | ForEach-Object { $_.Delete() }
-    } finally { $zip.Dispose() }
+    }
   }
   if (Test-Path $Folder) {
     $index = Join-Path $Folder 'index.html'
@@ -340,7 +359,7 @@ function Uninstall {
   Remove-Item $AudioExe -Force -ErrorAction SilentlyContinue
   Remove-Item $UninstKey -Recurse -ErrorAction SilentlyContinue
   Write-Host '  [ok] Rafferty удалён, Spotify в исходном виде' -ForegroundColor Green
-  if (-not $NoRestart) { Start-Process $SpotifyExe }
+  if ($hasSpotify -and -not $NoRestart) { Start-Process $SpotifyExe }
 }
 
 function Status {

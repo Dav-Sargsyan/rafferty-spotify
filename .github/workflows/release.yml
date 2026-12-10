@@ -11,13 +11,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node build.mjs --release
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/RaffertySetup.exe
-            release/rafferty.zip
-            release/rafferty.zip.sha256
+      - name: Публикация релиза
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create $env:TAG release/RaffertySetup.exe release/rafferty.zip release/rafferty.zip.sha256 --repo $env:GITHUB_REPOSITORY --title $env:TAG --generate-notes

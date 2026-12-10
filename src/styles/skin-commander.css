@@ -14,20 +14,20 @@ html[data-raf-skin="commander"] .raf-brand .raf-wordmark { -webkit-text-fill-col
 
 /* Панели с двойной рамкой */
 html[data-raf-skin="commander"] #Desktop_LeftSidebar_Id, html[data-raf-skin="commander"] #main-view,
-html[data-raf-skin="commander"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child {
+html[data-raf-skin="commander"] [data-raf-el="side"]:not(#_) {
   background: var(--nc-bg) !important; position: relative; overflow: hidden; box-sizing: border-box; padding: 18px 9px 9px !important;
 }
 html[data-raf-skin="commander"] #Desktop_LeftSidebar_Id::after, html[data-raf-skin="commander"] #main-view::after,
-html[data-raf-skin="commander"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child::after {
+html[data-raf-skin="commander"] [data-raf-el="side"]:not(#_)::after {
   content: ""; position: absolute; inset: 8px 3px 3px; border: 4px double var(--nc-hi); pointer-events: none; z-index: 6;
 }
 html[data-raf-skin="commander"] #Desktop_LeftSidebar_Id::before, html[data-raf-skin="commander"] #main-view::before,
-html[data-raf-skin="commander"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child::before {
+html[data-raf-skin="commander"] [data-raf-el="side"]:not(#_)::before {
   content: " C:\\МЕДИАТЕКА "; white-space: pre; position: absolute; z-index: 7; top: 1px; left: 50%; transform: translateX(-50%);
   font: 400 13px/18px var(--nc-font); color: var(--nc-hi); background: var(--nc-bg);
 }
 html[data-raf-skin="commander"] #main-view::before { content: " C:\\МУЗЫКА "; color: #000; background: var(--nc-cyan); }
-html[data-raf-skin="commander"] [data-testid="root"] > div > div:has(#Desktop_PanelContainer_Id) > div:first-child::before { content: " ИГРАЕТ "; }
+html[data-raf-skin="commander"] [data-raf-el="side"]:not(#_)::before { content: " ИГРАЕТ "; }
 html[data-raf-skin="commander"] :is(#main-view main div[style*="background-color"], #main-view [data-testid="entity-header"] > div:first-child, #main-view div[style*="--background-base"]:empty, #Desktop_LeftSidebar_Id :is(nav > div, .YourLibraryX), #Desktop_PanelContainer_Id, #Desktop_PanelContainer_Id > div) { background: var(--nc-bg) !important; }
 html[data-raf-skin="commander"] #main-view [data-testid="topbar"] { top: 18px; padding: 0 9px; }
 html[data-raf-skin="commander"] #main-view h1 { font-size: 2rem !important; color: var(--nc-yellow) !important; }
@@ -44,7 +44,7 @@ html[data-raf-skin="commander"] [data-encore-id="chip"][aria-checked="true"] > s
 html[data-raf-skin="commander"] [data-testid="shortcut-background"] { background: transparent !important; box-shadow: inset 0 0 0 1px var(--nc-cyan); }
 
 /* Низ: командная строка */
-html[data-raf-skin="commander"] [data-testid="root"] > div > div:has(> [data-testid="now-playing-bar"]) { background: #000; margin: 0; padding: 0 10px; }
+html[data-raf-skin="commander"] [data-raf-el="bar"]:not(#_) { background: #000; margin: 0; padding: 0 10px; }
 html[data-raf-skin="commander"] [data-testid="now-playing-bar"] { background: none !important; }
 html[data-raf-skin="commander"] [data-testid="progress-bar"] { --fg-color: var(--nc-hi) !important; --bg-color: #003c3c !important; }
 html[data-raf-skin="commander"] [data-testid="progress-bar-background"] { height: 14px !important; -webkit-mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px); mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px); }
