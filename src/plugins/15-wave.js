@@ -207,7 +207,7 @@ plugins.define({
     };
 
     // ---------- Состояние ----------
-    const w = { on: false, busy: false, queued: new Map(), played: new Set(), cur: null, curStart: 0, count: 0, label: "", run: 0 };
+    const w = { on: false, busy: false, queued: new Map(), played: new Set(), cur: null, curStart: 0, count: 0, label: "", run: 0, ctx: null };
     const listeners = new Set();
     const notify = () => listeners.forEach((f) => { try { f(); } catch {} });
 
@@ -372,6 +372,7 @@ plugins.define({
 
     const enqueue = async (tracks) => {
       for (const t of tracks) w.queued.set(t.uri, { t, good: false });
+      player.addClaim(tracks.map((t) => t.uri));
       if (tracks.length) await player.api.addToQueue(tracks.map((t) => ({ uri: t.uri })));
     };
     const label = () => {
@@ -400,6 +401,7 @@ plugins.define({
         // «Повтор одного трека» не дал бы волне сдвинуться с места
         if (player.state && Number(player.state.repeat) === 2) { try { await player.api.setRepeat(0); } catch {} }
         w.queued = new Map();
+        player.switching = true;
         w.on = true;
         w.run++;
         w.label = label();
@@ -408,6 +410,8 @@ plugins.define({
         const [first, ...rest] = batch;
         w.queued.set(first.uri, { t: first, good: false });
         w.cur = null;
+        w.ctx = first.uri;
+        player.claimQueue(first.uri, batch.map((t) => t.uri));
         await player.api.play({ uri: first.uri }, {}, {});
         // Очередь добавляем, когда Spotify уже переключился, иначе он может её сбросить
         for (let k = 0; k < 30 && !(player.item() && player.item().uri === first.uri); k++) await sleep(100);
@@ -416,7 +420,7 @@ plugins.define({
       } catch (e) {
         R.toast("Волна не запустилась: " + e.message, { ms: 4000 });
         warn("волна", e);
-      } finally { w.busy = false; notify(); }
+      } finally { w.busy = false; player.switching = false; notify(); }
     };
     let rebuildT = 0;
     const stop = (why) => {
@@ -424,6 +428,7 @@ plugins.define({
       if (!w.on) return;
       w.on = false;
       w.run++;
+      if (player.ownsQueue(w.ctx)) player.releaseQueue();   // песни волны не должны играть после неё
       notify();
       if (why) R.toast(why, { ms: 1800 });
     };
@@ -453,7 +458,7 @@ plugins.define({
         saveFb(f);
         profileAt = 0;
       }
-      if (!w.queued.has(item.uri)) { if (!w.busy) stop("Волна остановлена: играет другое"); return; }   // во время перестройки — это ещё старое
+      if (!w.queued.has(item.uri)) { if (!player.switching) stop("Волна остановлена: включили другое"); return; }   // во время перестройки — это ещё старое
       w.played.add(item.uri);
       markHist(item.uri);
       w.cur = w.queued.get(item.uri).t;

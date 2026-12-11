@@ -32,12 +32,45 @@ player.init = async () => {
   };
 
   apply(await api.getState());
+  // Остатки нашей очереди с прошлого запуска: если играет уже не наша подборка — убираем
+  const o = own.ctx && player.state && player.state.context;
+  if (o && o.uri !== own.ctx && !own.uris.has(player.item() && player.item().uri)) player.releaseQueue();
+  player.on("songchange", (s) => {
+    if (!own.ctx || player.switching || !s.item || own.uris.has(s.item.uri)) return;
+    if (s.context && s.context.uri && s.context.uri !== own.ctx) player.releaseQueue();
+  });
   const ev = api.getEvents();
   ev.addListener("update", (e) => {
     const s = e && e.data && "item" in e.data ? e.data : null;
     if (s) apply(s);
     else api.getState().then(apply, () => {});
   });
+};
+
+// Очередь, которую поставил сам Rafferty (волна, честное перемешивание). Spotify играет
+// очередь раньше альбома или плейлиста, поэтому, когда включают что-то другое, наши песни
+// из неё убираем — иначе после первой песни альбома заиграло бы чужое.
+const own = (() => { const o = settings.get("player:own"); return { ctx: (o && o.ctx) || null, uris: new Set((o && o.uris) || []) }; })();
+const saveOwn = () => settings.set("player:own", own.ctx ? { ctx: own.ctx, uris: [...own.uris].slice(-800) } : undefined);
+player.switching = false;   // плагин сам переключает трек — это не «включили другое»
+player.claimQueue = (ctxUri, uris) => { own.ctx = ctxUri; own.uris = new Set(uris); saveOwn(); };
+player.addClaim = (uris) => { if (!own.ctx) return; uris.forEach((u) => own.uris.add(u)); saveOwn(); };
+player.ownsQueue = (ctxUri) => own.ctx === ctxUri;
+player.releaseQueue = async () => {
+  const mine = own.uris;
+  own.ctx = null; own.uris = new Set(); saveOwn();
+  if (!mine.size) return;
+  try {
+    const q = await player.api.getQueue(), cur = player.item() && player.item().uri;
+    const rm = ((q && q.queued) || []).filter((x) => x && x.uri && x.uri !== cur && mine.has(x.uri)).map((x) => ({ uri: x.uri, uid: x.uid }));
+    for (let i = 0; i < rm.length; i += 100) await player.api.removeFromQueue(rm.slice(i, i + 100));
+  } catch (e) { warn("очередь", e); }
+};
+
+if (DEV) (R.devTests = R.devTests || {}).queue = async () => {
+  const q = await player.api.getQueue();
+  const first = ((q && q.queued) || [])[0];
+  return { own: own.ctx, ownN: own.uris.size, ctx: player.state && player.state.context && player.state.context.uri, queued: ((q && q.queued) || []).length, keys: first ? Object.keys(first) : null, uid: !!(first && first.uid) };
 };
 
 player.position = () => {
