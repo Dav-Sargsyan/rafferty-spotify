@@ -73,6 +73,8 @@ namespace Rafferty.Setup
         public static void KillAudio()
         {
             bool killed = false;
+            // Без этого файла сторож модуля решит, что модуль закрыли случайно, и запустит его снова
+            try { if (Directory.Exists(Home)) File.WriteAllText(Path.Combine(Home, "audio.stop"), ""); } catch { }
             foreach (Process p in Process.GetProcessesByName("rafferty-audio"))
             {
                 try { p.Kill(); p.WaitForExit(3000); killed = true; } catch { }
