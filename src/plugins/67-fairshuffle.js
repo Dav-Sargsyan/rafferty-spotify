@@ -63,12 +63,15 @@ plugins.define({
         const tracks = shuffle(await load(src));
         if (!tracks.length) throw new Error("нет доступных песен");
         const part = tracks.slice(0, MAX);
+        player.switching = true;
         try { await player.api.clearQueue(); } catch {}
+        player.claimQueue(part[0].uri, part.map((t) => t.uri));
         await player.api.play({ uri: part[0].uri }, {}, {});
+        for (let k = 0; k < 30 && !(player.item() && player.item().uri === part[0].uri); k++) await sleep(100);
         for (let i = 1; i < part.length; i += 100) await player.api.addToQueue(part.slice(i, i + 100).map((t) => ({ uri: t.uri })));
         R.toast(tracks.length > MAX ? `Перемешал ${tracks.length} песен, первые ${MAX} уже в очереди` : `Перемешал, песен: ${tracks.length}`);
       } catch (e) { R.toast("Не получилось перемешать: " + e.message, { kind: "err" }); }
-      finally { busy = false; btn.classList.remove("is-busy"); }
+      finally { busy = false; player.switching = false; btn.classList.remove("is-busy"); }
     };
     const btn = h("button", { class: "raf-fair", title: "Честно перемешать", "aria-label": "Честно перемешать", onClick: run }, icon("dice", 28));
     // Своё место — сразу после родной кнопки перемешивания
