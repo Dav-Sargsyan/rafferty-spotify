@@ -792,7 +792,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "7";
+        public const string Version = "8";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -828,6 +828,7 @@ namespace RaffertyAudio
         {
             if (args.Length >= 2 && args[0] == "--probe") return Probe(args[1]);
             if (args.Length >= 1 && args[0] == "--restore") { Spotify.Restore(); return 0; }   // для установщика после остановки модуля
+            if (args.Length >= 2 && args[0] == "--guard") return Guard(args[1]);
 
             bool created;
             var mutex = new Mutex(true, "Local\\RaffertyAudio", out created);
@@ -838,6 +839,9 @@ namespace RaffertyAudio
             AppDomain.CurrentDomain.ProcessExit += delegate { Spotify.Restore(); };
             AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log("сбой: " + e.ExceptionObject); Spotify.Restore(); };
             Spotify.Restore();   // если прошлый запуск завершился аварийно
+            try { File.Delete(StopFile); } catch { }
+            StartGuard();
+            new Thread(WatchGuard) { IsBackground = true, Name = "guard" }.Start();
 
             // Усиление переживает перезапуск модуля (например, при его обновлении)
             int saved;
@@ -849,6 +853,57 @@ namespace RaffertyAudio
             Updater.Start();
             Serve();
             GC.KeepAlive(mutex);
+            return 0;
+        }
+
+        // ----- сторож -----
+        // Пока идёт усиление, Spotify в микшере убавлен почти до нуля, а Windows это запоминает.
+        // Если модуль закроют (диспетчер задач, сбой), Spotify остался бы без звука.
+        // Сторож — вторая копия программы: дожидается закрытия модуля, возвращает громкость
+        // и запускает модуль снова. Модуль в свою очередь перезапускает сторожа.
+        // Файл audio.stop кладут установщик и rafferty.ps1, когда останавливают модуль сами.
+        static readonly string StopFile = Path.Combine(Home, "audio.stop");
+        static Process guard;
+
+        static void StartGuard()
+        {
+            try
+            {
+                var si = new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "--guard " + Process.GetCurrentProcess().Id);
+                si.UseShellExecute = false; si.CreateNoWindow = true;
+                guard = Process.Start(si);
+            }
+            catch (Exception e) { Log("сторож не запустился: " + e.Message); }
+        }
+
+        static void WatchGuard()
+        {
+            while (true)
+            {
+                Thread.Sleep(5000);
+                try { if ((guard == null || guard.HasExited) && !File.Exists(StopFile)) StartGuard(); } catch { }
+            }
+        }
+
+        static int Guard(string pidText)
+        {
+            int pid;
+            if (!int.TryParse(pidText, out pid)) return 1;
+            bool created;
+            var gm = new Mutex(true, "Local\\RaffertyAudioGuard", out created);
+            if (!created) return 0;
+            try { Process.GetProcessById(pid).WaitForExit(); } catch { }
+            Spotify.Restore();
+            Thread.Sleep(1500);
+            gm.ReleaseMutex(); gm.Dispose();
+            if (File.Exists(StopFile)) return 0;
+            try
+            {
+                var si = new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                si.UseShellExecute = false;
+                Process.Start(si);
+            }
+            catch { }
             return 0;
         }
 

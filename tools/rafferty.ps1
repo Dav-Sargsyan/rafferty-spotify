@@ -137,6 +137,8 @@ function Get-DistFiles {
 function Stop-Audio {
   $p = Get-Process rafferty-audio -ErrorAction SilentlyContinue
   if ($p) {
+    # Без этого файла сторож модуля решит, что модуль закрыли случайно, и запустит его снова
+    if (Test-Path $RaffHome) { Set-Content (Join-Path $RaffHome 'audio.stop') '' -ErrorAction SilentlyContinue }
     $p | Stop-Process -Force -Confirm:$false
     $p | ForEach-Object { $_.WaitForExit(3000) | Out-Null }
   }

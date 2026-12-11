@@ -186,14 +186,15 @@ plugins.define({
       const topArtists = [...aScore].filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a]) => a);
       const metaTrack = (u) => { const m = meta[u]; if (m) return T(u, m.n, m.au ? [{ uri: m.au, name: m.an }] : []); return lk.find((t) => t.uri === u) || null; };
       // Звучание: среднее по вашим топ-трекам
-      const sample = topTracks.slice(0, 40).map(metaTrack).filter(Boolean);
-      await loadFeatures(sample, 60);
-      const vs = sample.map((t) => featOf(t.uri)).filter(Boolean).map(vec);
+      const sample = topTracks.slice(0, 80).map(metaTrack).filter(Boolean).concat(lk.slice(0, 40));
+      await loadFeatures(sample, 120);
+      const sampleVecs = sample.map((t) => featOf(t.uri)).filter(Boolean).map((ff) => ({ f: ff, v: vec(ff) }));
+      const vs = sampleVecs.map((x) => x.v);
       const taste = vs.length ? vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0) / vs.length) : null;
       // Язык библиотеки: чтобы тематические плейлисты искать по-русски или по-английски
       const names = sample.map((t) => t.name + " " + t.artists.map((a) => a.name).join(" ")).join(" ");
       const cyr = (names.match(/[а-яё]/gi) || []).length, lat = (names.match(/[a-z]/gi) || []).length;
-      profile = { tScore, aScore, aName, rising, topTracks, topArtists, metaTrack, taste, ru: cyr * 3 >= lat, liked: new Set(lk.map((t) => t.uri)) };
+      profile = { tScore, aScore, aName, rising, topTracks, topArtists, metaTrack, taste, sampleVecs, ru: cyr * 3 >= lat, liked: new Set(lk.map((t) => t.uri)) };
       profileAt = Date.now();
       return profile;
     };
@@ -222,50 +223,100 @@ plugins.define({
     const famShare = () => Math.max(0.25, Math.min(0.9, cfg().fam / 100 + (fb().adapt || 0)));
 
     // ---------- Порция ----------
+    // Что волна уже ставила: не повторяем это пару дней, даже если трек ваш любимый
+    const hist = () => ctx.get("hist") || {};
+    const markHist = (uri) => {
+      const hh = hist(), cut = Date.now() - 3 * DAY;
+      hh[uri] = Date.now();
+      for (const k in hh) if (hh[k] < cut) delete hh[k];
+      const keys = Object.keys(hh);
+      if (keys.length > 700) keys.sort((a, b) => hh[a] - hh[b]).slice(0, keys.length - 700).forEach((k) => delete hh[k]);
+      ctx.set("hist", hh);
+    };
+    // Случайный выбор с весами: лучшие попадаются чаще, но не всегда одни и те же
+    const pick = (list, score, k, cap = 2, per = new Map()) => {
+      const pool = list.map((t) => ({ t, s: score(t) })).sort((a, b) => b.s - a.s).slice(0, Math.max(30, k * 4));
+      const res = [];
+      while (res.length < k && pool.length) {
+        const top = pool[0].s, ws = pool.map((x) => Math.exp((x.s - top) / 0.45));
+        let r = Math.random() * ws.reduce((a, b) => a + b, 0), i = 0;
+        while (i < ws.length - 1 && (r -= ws[i]) > 0) i++;
+        const { t } = pool.splice(i, 1)[0];
+        const a = (t.artists[0] || {}).uri || t.uri;
+        if ((per.get(a) || 0) >= cap) continue;
+        per.set(a, (per.get(a) || 0) + 1);
+        res.push(t);
+      }
+      return res;
+    };
+    const weightedSeeds = (uris, weight, k) => pick(uris.map((u) => ({ uri: u, artists: [{ uri: u }] })), (x) => Math.log1p(weight(x.uri)), k, 1).map((x) => x.uri);
+
+    const related = async (artistUri) => {
+      const r = await R.gql("queryArtistOverview", { uri: artistUri, locale: "", includePrerelease: false });
+      const items = ((((r.data || {}).artistUnion || {}).relatedContent || {}).relatedArtists || {}).items || [];
+      return items.map((a) => a && a.uri).filter(Boolean);
+    };
+    const sessionSkips = new Map();   // исполнитель → сколько раз пропустили в этот раз
+
     const nextBatch = async (n = 10) => {
       const c = cfg(), P = await buildProfile(), vibe = WAVE_VIBES[c.vibe], genre = WAVE_GENRES.find((g) => g[0] === c.genre);
       const item = player.item(), curA = item && item.artists && item.artists[0] && item.artists[0].uri;
-      const f = fb();
-      const recent = heardSince(3 * 3600e3), recent60 = heardSince(60 * DAY);
-      const ok = (t) => t && !w.played.has(t.uri) && !w.queued.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2;
+      const f = fb(), hh = hist(), now = Date.now();
+      const recent = heardSince(4 * 3600e3), recent60 = heardSince(60 * DAY);
+      const ok = (t) => t && !w.played.has(t.uri) && !w.queued.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2 && !(hh[t.uri] > now - 2 * DAY);
 
-      // Знакомое и новое по основе
-      let fam = [], fresh = [];
+      // Новое собираем «голосованием»: трек, который советуют радио нескольких ваших
+      // треков и исполнителей сразу, почти наверняка в вашем вкусе
+      const votes = new Map();
+      const vote = (list, w8) => { for (const t of list) { if (!t || !t.uri) continue; const v = votes.get(t.uri); if (v) v.v += w8; else votes.set(t.uri, { t, v: w8 }); } };
+      const relatedTops = async (artists, k) => {
+        const rel = [...new Set((await Promise.all(artists.map((a) => safe(related(a))))).flat())].filter((a) => !P.aScore.has(a));
+        const tops = await Promise.all(shuffle(rel).slice(0, k).map((a) => safe(artistTop(a))));
+        tops.forEach((list) => vote(list.slice(0, 6), 0.8));
+      };
+
+      let fam = [], seedTracks = [], seedArtists = [];
       if (c.base === "my") {
         fam = P.topTracks.map(P.metaTrack).filter(Boolean).concat(await liked());
-        const seeds = shuffle(P.topTracks.slice(0, 15)).slice(0, 2);
-        const arts = shuffle([...P.rising, ...P.topArtists.slice(0, 8)]).slice(0, 2);
-        for (const s of seeds) fresh.push(...(await safe(radio(s))));
-        for (const a of arts) fresh.push(...(await safe(radio(a))));
+        seedTracks = weightedSeeds(P.topTracks.slice(0, 40), (u) => P.tScore.get(u) || 0, 3);
+        seedArtists = weightedSeeds([...new Set([...P.rising, ...P.topArtists.slice(0, 15)])], (a) => P.aScore.get(a) || 0, 3);
       } else if (c.base === "track" && item) {
-        fresh.push(...(await safe(radio(item.uri))));
-        if (curA) fresh.push(...(await safe(radio(curA))));
-        fam = fresh.filter((t) => P.liked.has(t.uri) || P.tScore.has(t.uri)).concat(P.topTracks.map(P.metaTrack).filter((t) => t && t.artists.some((a) => a.uri === curA)));
+        seedTracks = [item.uri];
+        seedArtists = curA ? [curA] : [];
+        fam = P.topTracks.map(P.metaTrack).filter((t) => t && t.artists.some((a) => a.uri === curA));
       } else if (c.base === "artist" && curA) {
         const top = await safe(artistTop(curA));
         fam = top.concat(P.topTracks.map(P.metaTrack).filter((t) => t && t.artists.some((a) => a.uri === curA)));
-        fresh.push(...(await safe(radio(curA))));
-        for (const t of shuffle(top.slice(0, 5)).slice(0, 1)) fresh.push(...(await safe(radio(t.uri))));
+        seedTracks = shuffle(top.slice(0, 6)).slice(0, 2).map((t) => t.uri);
+        seedArtists = [curA];
       } else if (c.base === "playlist" && c.playlist) {
         fam = await safe(playlistTracks(c.playlist.uri, 300));
-        for (const t of shuffle(fam.slice()).slice(0, 2)) fresh.push(...(await safe(radio(t.uri))));
+        seedTracks = shuffle(fam.slice()).slice(0, 3).map((t) => t.uri);
+        const cnt = new Map(); fam.forEach((t) => t.artists.slice(0, 1).forEach((a) => cnt.set(a.uri, (cnt.get(a.uri) || 0) + 1)));
+        seedArtists = [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([a]) => a);
+        seedArtists = shuffle(seedArtists).slice(0, 2);
       } else {
         fam = P.topTracks.map(P.metaTrack).filter(Boolean).concat(await liked());
+        seedTracks = P.topTracks.slice(0, 2);
       }
-      // Тематические плейлисты под настроение / занятие / жанр
+      const radios = await Promise.all([...seedTracks.map((u) => safe(radio(u))), ...seedArtists.map((a) => safe(radio(a)))]);
+      radios.forEach((list, i) => vote(list, i < seedTracks.length ? 1 : 0.9));
+      if (c.base === "track") fam = fam.concat(radios.flat().filter((t) => P.liked.has(t.uri) || P.tScore.has(t.uri)));
+      await relatedTops(seedArtists.slice(0, 2), c.base === "my" ? 4 : 3);
+
+      // Настроение, занятие, жанр: подборки самого Spotify задают рамку
       const q = [];
       if (genre && genre[2] && vibe.q) q.push([`${genre[2][0]} ${vibe.q[0].split(" ")[0]}`, `${vibe.q[1]} ${genre[2][1]}`]);
       else if (genre && genre[2]) q.push(genre[2]);
       else if (vibe.q) q.push(vibe.q);
       let themedSet = null;
-      for (const qq of q) { const tt = await themed(qq, P.ru); fresh.push(...tt); themedSet = new Set([...(themedSet || []), ...tt.map((t) => t.uri)]); }
-      // Жанр: исполнители из жанровых плейлистов задают «рамку» и для знакомого
+      for (const qq of q) { const tt = await themed(qq, P.ru); vote(tt, 0.5); themedSet = new Set([...(themedSet || []), ...tt.map((t) => t.uri)]); }
       let genreArtists = null;
-      if (genre && genre[2] && themedSet) genreArtists = new Set(fresh.filter((t) => themedSet.has(t.uri)).flatMap((t) => t.artists.map((a) => a.uri)));
+      if (genre && genre[2] && themedSet) genreArtists = new Set([...votes.values()].filter((x) => themedSet.has(x.t.uri)).flatMap((x) => x.t.artists.map((a) => a.uri)));
 
       const dedup = (list) => { const s = new Set(); return list.filter((t) => ok(t) && !s.has(t.uri) && s.add(t.uri)); };
       fam = dedup(fam).filter((t) => !recent.has(t.uri));
-      fresh = dedup(fresh).filter((t) => !P.liked.has(t.uri) && !recent60.has(t.uri) && !P.tScore.has(t.uri));
+      let fresh = dedup([...votes.values()].map((x) => x.t)).filter((t) => !P.liked.has(t.uri) && !recent60.has(t.uri) && !P.tScore.has(t.uri));
       if (genreArtists && genreArtists.size) {
         const g = fam.filter((t) => t.artists.some((a) => genreArtists.has(a.uri)));
         if (g.length >= 4) fam = g;
@@ -273,11 +324,11 @@ plugins.define({
         if (gf.length >= 6) fresh = gf;
       }
 
-      // Звучание: подгружаем для кандидатов (с кэшем), фильтруем по вайбу мягко
-      fam = shuffle(fam).slice(0, 120);
-      fresh = shuffle(fresh).slice(0, 160);
-      // С настроением звучание нужно знать у всех кандидатов, иначе неподходящее проскочит
-      await loadFeatures(vibe.fit ? [...fam.slice(0, 100), ...fresh.slice(0, 120)] : [...fam.slice(0, 40), ...fresh.slice(0, 100)], vibe.fit ? 220 : 140);
+      // Звучание: сначала самые вероятные кандидаты
+      const vOf = (t) => (votes.get(t.uri) || { v: 0 }).v;
+      fam = shuffle(fam).slice(0, 140);
+      fresh = fresh.sort((a, b) => vOf(b) - vOf(a) + (Math.random() - 0.5) * 0.4).slice(0, 180);
+      await loadFeatures([...fam.slice(0, vibe.fit ? 110 : 50), ...fresh.slice(0, vibe.fit ? 130 : 90)], vibe.fit ? 240 : 150);
       const vibeOk = (list, min) => {
         if (!vibe.fit) return list;
         const good = list.filter((t) => { const ff = featOf(t.uri); return ff && vibe.fit(ff) > 0; });
@@ -285,28 +336,37 @@ plugins.define({
         const loose = list.filter((t) => { const ff = featOf(t.uri); return !ff || vibe.fit(ff) > 0; });
         return loose.length >= min ? loose : list;
       };
-      fam = vibeOk(fam, 3); fresh = vibeOk(fresh, 5);
+      fam = vibeOk(fam, 4); fresh = vibeOk(fresh, 6);
 
-      const aff = (t) => t.artists.reduce((s, a) => s + Math.min(3, P.aScore.get(a.uri) || 0) + (f.a[a.uri] || 0) * 0.5, 0);
+      // Ориентир по звучанию: ваши собственные треки этого настроения, а если их мало — весь ваш вкус
+      let taste = P.taste;
+      if (vibe.fit && P.sampleVecs) {
+        const mine = P.sampleVecs.filter((x) => vibe.fit(x.f) > 0).map((x) => x.v);
+        if (mine.length >= 4) taste = mine[0].map((_, i) => mine.reduce((s, v) => s + v[i], 0) / mine.length);
+      }
+      const aff = (t) => t.artists.reduce((s, a) => s + Math.min(3, P.aScore.get(a.uri) || 0) + (f.a[a.uri] || 0) * 0.5 - (sessionSkips.get(a.uri) || 0) * 1.2, 0);
       const vfit = (t) => { const ff = featOf(t.uri); return vibe.fit && ff ? vibe.fit(ff) : 0.5; };
-      const famScore = (t) => Math.min(4, P.tScore.get(t.uri) || 0) * 0.8 + aff(t) * 0.3 + vfit(t) * 0.6 + Math.random() * 1.2;
-      const newScore = (t) => sim(P.taste, t.uri) * 1.6 + aff(t) * 0.5 + vfit(t) * 0.8 + (themedSet && themedSet.has(t.uri) ? 0.3 : 0) + Math.random() * 0.5;
-      fam.sort((a, b) => famScore(b) - famScore(a));
-      fresh.sort((a, b) => newScore(b) - newScore(a));
+      const lastHeard = new Map(); for (const p of settings.get("p:stats:plays", []) || []) lastHeard.set(p.u, p.t);
+      // Знакомое: любимое, но давно не звучавшее — приятнее всего услышать снова
+      const famScore = (t) => {
+        const ago = (now - (lastHeard.get(t.uri) || now - 30 * DAY)) / DAY;
+        return Math.log1p(P.tScore.get(t.uri) || 0) * 0.55 + (P.liked.has(t.uri) ? 0.4 : 0) + Math.min(1, ago / 14) * 0.8 + aff(t) * 0.15 + vfit(t) * 0.8 + sim(taste, t.uri) * 0.6;
+      };
+      const newScore = (t) => Math.log1p(vOf(t)) * 1.3 + sim(taste, t.uri) * 1.4 + Math.min(2, aff(t)) * 0.4 + vfit(t) * 0.9 + (themedSet && themedSet.has(t.uri) ? 0.25 : 0);
 
-      // Смешиваем по доле знакомого; не больше 2 треков исполнителя и не подряд
-      const nf = Math.round(n * famShare());
-      const per = new Map(), out = [];
-      const take = (list, k) => { const res = []; for (const t of list) { if (res.length >= k) break; const a = (t.artists[0] || {}).uri || t.uri; if ((per.get(a) || 0) >= 2) continue; per.set(a, (per.get(a) || 0) + 1); res.push(t); } return res; };
-      const A = take(fam, nf), B = take(fresh, n - A.length);
-      if (A.length + B.length < n) A.push(...take(fam.filter((t) => !A.includes(t)), n - A.length - B.length));
+      // Смешиваем по доле знакомого; от одного исполнителя не больше двух треков, нового — одного
+      const share = famShare(), nf = Math.round(n * share), per = new Map();
+      const A = pick(fam, famScore, nf, 2, per), B = pick(fresh, newScore, n - A.length, 1, per);
+      if (A.length + B.length < n) A.push(...pick(fam.filter((t) => !A.includes(t)), famScore, n - A.length - B.length, 2, per));
+      if (A.length + B.length < n) B.push(...pick(fresh.filter((t) => !B.includes(t)), newScore, n - A.length - B.length, 2, per));
+      const out = [];
       let i = 0, j = 0;
       while (out.length < A.length + B.length) {
-        const wantFam = (j >= B.length) || (i < A.length && (out.length === 0 || i / Math.max(1, out.length) < famShare()));
+        const wantFam = (j >= B.length) || (i < A.length && (out.length === 0 ? Math.random() < share : i / out.length < share));
         const t = wantFam ? A[i++] : B[j++];
         if (t) out.push(Object.assign(t, { _fam: wantFam }));
       }
-      for (let k = 1; k < out.length; k++) if (out[k].artists[0] && out[k - 1].artists[0] && out[k].artists[0].uri === out[k - 1].artists[0].uri && k + 1 < out.length) [out[k], out[k + 1]] = [out[k + 1], out[k]];
+      for (let k = 1; k < out.length - 1; k++) if (out[k].artists[0] && out[k - 1].artists[0] && out[k].artists[0].uri === out[k - 1].artists[0].uri) [out[k], out[k + 1]] = [out[k + 1], out[k]];
       return out;
     };
 
@@ -333,23 +393,26 @@ plugins.define({
         const it = player.item();
         const c = cfg();
         w.seedName = c.base === "track" ? it && it.name : c.base === "artist" ? it && it.artists && it.artists[0] && it.artists[0].name : "";
+        const rebuilding = keepCurrent && w.on;
+        if (!rebuilding) { w.played.clear(); w.count = 0; }
         const batch = await nextBatch(12);
         if (!batch.length) throw new Error("не нашлось треков");
-        const playing = keepCurrent && w.on && w.cur;
-        w.queued = new Map(playing ? [[w.cur.uri, { t: w.cur, good: false }]] : []);
-        if (!playing) { w.played.clear(); w.count = 0; }
+        // «Повтор одного трека» не дал бы волне сдвинуться с места
+        if (player.state && Number(player.state.repeat) === 2) { try { await player.api.setRepeat(0); } catch {} }
+        w.queued = new Map();
         w.on = true;
         w.run++;
         w.label = label();
         try { if (player.api.clearQueue) await player.api.clearQueue(); } catch {}
-        if (playing) await enqueue(batch);
-        else {
-          const [first, ...rest] = batch;
-          w.queued.set(first.uri, { t: first, good: false });
-          await player.api.play({ uri: first.uri }, {}, {});
-          await enqueue(rest);
-        }
-        R.toast(playing ? "Волна перестроена" : "Моя волна: " + w.label, { ms: 1800 });
+        // Настройку поменяли — новое начинается сразу, как в радио
+        const [first, ...rest] = batch;
+        w.queued.set(first.uri, { t: first, good: false });
+        w.cur = null;
+        await player.api.play({ uri: first.uri }, {}, {});
+        // Очередь добавляем, когда Spotify уже переключился, иначе он может её сбросить
+        for (let k = 0; k < 30 && !(player.item() && player.item().uri === first.uri); k++) await sleep(100);
+        await enqueue(rest);
+        R.toast(rebuilding ? "Волна: " + w.label : "Моя волна: " + w.label, { ms: 1800 });
       } catch (e) {
         R.toast("Волна не запустилась: " + e.message, { ms: 4000 });
         warn("волна", e);
@@ -364,7 +427,7 @@ plugins.define({
       notify();
       if (why) R.toast(why, { ms: 1800 });
     };
-    const toggle = () => (w.on ? stop("Волна остановлена") : start());
+    const toggle = () => (w.on ? stop("Волна остановлена") : (sessionSkips.clear(), start()));
     // Настройку поменяли, пока волна подбирает треки: ждём и перестраиваем
     const rebuild = () => { if (!w.on) return; if (w.busy) rebuildT = setTimeout(rebuild, 700); else start({ keepCurrent: true }); };
     const changed = () => { if (w.on) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 700); } notify(); };
@@ -379,6 +442,7 @@ plugins.define({
         const bump = (k) => w.cur.artists.forEach((a) => (f.a[a.uri] = Math.max(-4, Math.min(6, (f.a[a.uri] || 0) + k))));
         if (listened < Math.min(30000, dur * 0.25)) {
           bump(-0.6); f.t[w.cur.uri] = (f.t[w.cur.uri] || 0) - 1.2;
+          w.cur.artists.forEach((a) => sessionSkips.set(a.uri, (sessionSkips.get(a.uri) || 0) + 1));
           if (!w.cur._fam) f.adapt = Math.min(0.2, (f.adapt || 0) + 0.03);
         } else if (listened > dur * 0.7) {
           bump(0.3); w.queued.get(w.cur.uri).good = true;
@@ -389,8 +453,9 @@ plugins.define({
         saveFb(f);
         profileAt = 0;
       }
-      if (!w.queued.has(item.uri)) { stop("Волна остановлена: играет другое"); return; }
+      if (!w.queued.has(item.uri)) { if (!w.busy) stop("Волна остановлена: играет другое"); return; }   // во время перестройки — это ещё старое
       w.played.add(item.uri);
+      markHist(item.uri);
       w.cur = w.queued.get(item.uri).t;
       w.curStart = Date.now();
       w.count++;
@@ -623,6 +688,8 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
       await tryIt("sad", async () => { ctx.set("vibe", "sad"); return show(await nextBatch(10)); });
       await tryIt("workoutRap", async () => { ctx.set("vibe", "workout"); ctx.set("genre", "rap"); return show(await nextBatch(10)); });
       await tryIt("artist", async () => { ctx.set("base", "artist"); ctx.set("vibe", "any"); ctx.set("genre", "any"); return show(await nextBatch(8)); });
+      await tryIt("related", async () => { const P = await buildProfile(); const rel = await related(P.topArtists[0]); return rel.length; });
+      await tryIt("repeatFirst", async () => { ctx.set("base", "my"); ctx.set("vibe", "any"); ctx.set("genre", "any"); const firsts = []; for (let k = 0; k < 4; k++) firsts.push((await nextBatch(10))[0].name); return firsts; });
       await tryIt("playlists", async () => { const r = await R.svc("RootlistAPI").getContents({ flatten: true }); return (r.items || []).filter((x) => x.type === "playlist").length; });
       for (const k in saved) ctx.set(k, saved[k]);
       await sleep(300);
