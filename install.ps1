@@ -1,5 +1,5 @@
-# Rafferty one-line installer (ASCII only: safe for `iwr | iex` in Windows PowerShell 5.1)
-#   iwr -useb https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
+# Rafferty one-line installer (ASCII only: safe for `irm | iex` in Windows PowerShell 5.1)
+#   irm https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
 # Downloads the latest GitHub release, verifies SHA-256, installs to %LOCALAPPDATA%\rafferty-spotify,
 # adds the `rafferty-spotify` command to the user PATH, patches Spotify and starts the audio module.
 # The audio module starts with Windows (HKCU Run) and keeps Rafferty updated:
@@ -59,6 +59,11 @@ if (($path -split ';') -notcontains $Dir) {
 
 $ps = Join-Path $Dir 'rafferty.ps1'
 & powershell -NoProfile -ExecutionPolicy Bypass -File $ps install
+if ($LASTEXITCODE -ne 0) {
+  # The reason is already printed above. No `exit` here: under `iex` it would close the user's window
+  Write-Host '  Not installed. Fix the problem above and run the same command again.' -ForegroundColor Yellow
+  return
+}
 & powershell -NoProfile -ExecutionPolicy Bypass -File $ps autostart
 Write-Host "  Done: Rafferty $($rel.tag_name). Auto-update is on." -ForegroundColor Green
 Write-Host '  Commands: rafferty-spotify status | update | uninstall' -ForegroundColor Green

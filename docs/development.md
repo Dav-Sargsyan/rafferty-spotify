@@ -74,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File tools/rafferty.ps1 install
 Установка одной командой, без `.exe`:
 
 ```powershell
-iwr -useb https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
 ```
 
 Тихая установка: `RaffertySetup.exe /quiet`, удаление: `RaffertySetup.exe /uninstall`. Журналы лежат в `%LOCALAPPDATA%\rafferty-spotify`.
