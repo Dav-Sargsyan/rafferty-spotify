@@ -540,6 +540,8 @@ plugins.define({
         v.showInfo ? h("img", { class: "raf-ed-pcover" + (v.side === "right" ? " is-right" : ""), src: img || "", alt: "" }) : null,
         h("span", { class: "raf-ed-ptext" }, [["я помню", 0], ["каждый день", 1], ["что был", 0]].map(([t, on]) => h("i", { style: { opacity: on ? 1 : Math.max(0.3, v.dim / 100), color: on ? { white: "#fff", cover: "color-mix(in srgb, var(--ly-accent) 70%, #fff)", accent: "var(--raf-accent)" }[v.activeColor] : "#fff" } }, t))));
     };
+    lyrics.previews = (names) => SCENES.filter(([n]) => names.includes(n)).map(([, v]) => preview(v));   // для экрана «Что нового»
+    ctx.onStop(() => { delete lyrics.previews; });
     const lay = (cls) => h("span", { class: "raf-ed-lay " + cls }, h("b"), h("i"), h("i"), h("i"));
 
     const DOCK = {

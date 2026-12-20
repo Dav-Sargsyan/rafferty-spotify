@@ -55,7 +55,8 @@ async function devAudioReport() {
 (async () => {
   // 0.1.1: в 0.1.0 «акцент из обложки» перебивал выбранный вручную акцент своей темы.
   // Один раз возвращаем выбранный цвет.
-  if (!settings.get("migrated:0.1.1", false)) {
+  const firstRun = !settings.get("migrated:0.1.1", false);
+  if (firstRun) {
     if (settings.get("theme", "midnight") === "custom" && settings.get("theme:coverAccent", false)) settings.set("theme:coverAccent", false);
     settings.set("migrated:0.1.1", true);
   }
@@ -64,6 +65,7 @@ async function devAudioReport() {
   addStyle("ui", STYLES.ui);
   addStyle("hub", STYLES.hub);
   addStyle("sheet", STYLES.sheet);
+  addStyle("notes", STYLES.notes);
   try { themes.apply(); } catch (e) { warn("тема не применилась:", e); }
   plugins.loadUserPlugins();
 
@@ -78,6 +80,7 @@ async function devAudioReport() {
   await plugins.startAll();
   R.hotkey("ctrl+shift+k", () => hub.toggle(), "Открыть Rafferty");
   brand.init();
+  notes.afterUpdate(firstRun);
 
   // Акцент из обложки текущего трека
   const coverAccent = async () => {

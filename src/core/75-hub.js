@@ -40,7 +40,7 @@ hub.open = (tab) => {
     player.on("songchange", paintAmbient),
   ];
   const onKey = (e) => {
-    if (e.key !== "Escape" || R.hotkeyPaused || ui._pop || R.sheet.now || document.querySelector(".raf-lyrics, .raf-wv-modal")) return;
+    if (e.key !== "Escape" || R.hotkeyPaused || ui._pop || R.sheet.now || document.querySelector(".raf-lyrics, .raf-wv-modal, .raf-notes")) return;
     e.preventDefault(); e.stopPropagation();
     hub.close();
   };
@@ -578,7 +578,7 @@ function updatesSection(row) {
   return h("section", { class: "raf-section" }, h("h2", null, "Обновления"),
     row("Автообновление", "Проверяется при каждом запуске Spotify, при входе в Windows и раз в 6 часов. Spotify не закрывается: новая версия заработает после перезапуска.", toggleBox),
     info,
-    h("div", { class: "raf-row", style: { marginTop: "10px" } }, checkBtn,
+    h("div", { class: "raf-row", style: { marginTop: "10px" } }, checkBtn, ui.button("Что нового", () => { hub.close(); notes.open(); }),
       ui.button("Все версии", () => window.open("https://github.com/Dav-Sargsyan/rafferty-spotify/releases"), { iconName: "link" })));
 }
 
