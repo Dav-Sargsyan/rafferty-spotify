@@ -109,6 +109,8 @@ plugins.define({
     ctx.watch(TITLE, () => mount());
     ctx.on(player, "songchange", () => setTimeout(mount, 300));
     ctx.onStop(() => { alive = false; btn.remove(); ui.closePopover(); });
+    R.trash = { banTrack };
+    ctx.onStop(() => { delete R.trash; });
     ctx.hotkey("ctrl+shift+d", () => banTrack(), "Текущий трек в корзину");
 
     // Панель в карточке: что в корзине

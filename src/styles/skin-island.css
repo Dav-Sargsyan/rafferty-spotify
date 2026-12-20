@@ -41,7 +41,7 @@ html[data-raf-skin="island"] [data-testid="shortcut-background"] { background: r
 html[data-raf-skin="island"] [data-raf-el="bar"]:not(#_) {
   grid-row: 3; grid-column: 1 / -1; align-self: end; justify-self: center;
   width: min(1240px, calc(100% - 40px)); margin: 0 0 14px; padding: 0 22px 0 10px;
-  background: rgba(27, 24, 34, 0.95); border-radius: 999px;
+  background: #1b1822; border-radius: 999px;   /* без размытия полупрозрачный фон показывал строки под плеером */
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 html[data-raf-skin="island"] [data-testid="now-playing-bar"] { background: none !important; }

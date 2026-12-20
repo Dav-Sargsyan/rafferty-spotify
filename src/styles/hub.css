@@ -9,7 +9,7 @@
 .raf-hub-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.62); opacity: 0; transition: opacity 0.26s; }
 .raf-hub.raf-in .raf-hub-backdrop { opacity: 1; }
 .raf-hub-window {
-  position: relative; isolation: isolate; display: flex; flex-direction: column; overflow: hidden; color: var(--hb-text); background: #101012;
+  position: relative; isolation: isolate; display: flex; flex-direction: column; overflow: clip; color: var(--hb-text); background: #101012;
   width: min(1400px, calc(100vw - 48px)); height: min(900px, calc(100vh - 48px)); border-radius: 28px;
   box-shadow: 0 50px 140px rgba(0, 0, 0, 0.65);
   opacity: 0; transform: scale(0.975); transition: opacity 0.22s, transform 0.42s var(--hb-ease);
@@ -98,6 +98,7 @@
 .raf-hub .raf-select { appearance: none; padding-right: 40px; border-radius: 999px; font-weight: 600; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.500 1.500 6 6l4.500-4.500'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; }
 .raf-hub :is(.raf-input, .raf-select):is(:hover, :focus) { background-color: rgba(255, 255, 255, 0.15); }
+.raf-hub .raf-input::placeholder { color: var(--hb-sub); opacity: 1; }
 .raf-hub .raf-select option { background: #1c1c1f; }
 .raf-hub .raf-btn { border: 0; padding: 11px 20px; font-size: 14px; font-weight: 600; background: rgba(255, 255, 255, 0.11); }
 .raf-hub .raf-btn:hover { background: rgba(255, 255, 255, 0.18); }

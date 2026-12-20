@@ -13,14 +13,9 @@ plugins.define({
 
   start(ctx) {
     const API = "https://api.spotify.com/v1";
-    const idOf = (uri) => String(uri || "").split(":").pop();
 
     // ---------- Разбор входа ----------
-    const norm = (s) => String(s || "").toLowerCase()
-      .replace(/ё/g, "е")
-      .replace(/\s*[([].*?(feat|ft\.|prod|remaster|version|верси|edit|mix|live)[^)\]]*[)\]]/gi, "")
-      .replace(/\b(feat|ft)\.?\s.*$/i, "")
-      .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const norm = lib.norm;
 
     const parseText = (text) => {
       const out = [];
@@ -58,30 +53,7 @@ plugins.define({
     };
 
     // ---------- Поиск в Spotify ----------
-    const similar = (a, b) => {
-      a = norm(a); b = norm(b);
-      if (!a || !b) return 0;
-      if (a === b) return 1;
-      if (a.includes(b) || b.includes(a)) return 0.85;
-      const A = new Set(a.split(" ")), B = new Set(b.split(" "));
-      let n = 0; A.forEach((x) => { if (B.has(x)) n++; });
-      return n / Math.max(A.size, B.size);
-    };
-    // Поиск через GraphQL клиента (публичный веб-API для этого клиента ограничен)
-    const gqlSearch = async (q) => {
-      let res = null;
-      for (const name of ["searchTracks", "searchDesktop"]) {
-        if (!(await R.gqlDefAsync(name))) continue;
-        res = await R.gql(name, { searchTerm: q, offset: 0, limit: 10, numberOfTopResults: 5, includeAudiobooks: false, includePreReleases: false, includeLocalConcertsField: false, includeArtistHasConcertsField: false });
-        break;
-      }
-      if (!res) throw new Error("поиск Spotify недоступен");
-      const tv = res.data && res.data.searchV2 && res.data.searchV2.tracksV2;
-      return ((tv && tv.items) || []).map((x) => {
-        const d = (x.item && x.item.data) || x.data || {};
-        return { uri: d.uri, name: d.name, artists: ((d.artists && d.artists.items) || []).map((a) => ({ name: (a.profile && a.profile.name) || "" })) };
-      }).filter((t) => t.uri && t.name);
-    };
+    const similar = lib.similar, gqlSearch = lib.search;
     const pick = (it, list) => {
       let best = null, bs = 0;
       for (const t of list) {

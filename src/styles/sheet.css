@@ -1,0 +1,40 @@
+/* Большое окно: новинки, дискография, итоги */
+.raf-sheet-win { width: min(1240px, calc(100vw - 48px)); background: #131316; }
+.raf-sheet-win.is-narrow { width: min(760px, calc(100vw - 48px)); }
+.raf-sheet-top { flex: none; display: flex; align-items: center; gap: 24px; padding: 34px 28px 20px 48px; }
+.raf-sheet-top h1 { flex: 1; min-width: 0; margin: 0; font: 700 44px/1.05 var(--hb-title); letter-spacing: -0.025em; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raf-sheet-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.raf-hub .raf-sheet-body { padding: 10px 48px 56px; }
+.raf-sheet h2 { margin: 36px 0 18px; font: 700 24px/1.2 var(--hb-title); letter-spacing: -0.015em; color: #fff; }
+.raf-sheet h2:first-child { margin-top: 4px; }
+.raf-rels { display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 28px 22px; }
+.raf-rel { position: relative; min-width: 0; }
+.raf-rel-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; }
+.raf-rel-open :is(img, i) { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; object-fit: cover; background: rgba(255, 255, 255, 0.07); transition: filter 0.2s; }
+.raf-rel:hover .raf-rel-open img { filter: brightness(0.72); }
+.raf-rel-open b { display: block; margin-top: 12px; font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raf-rel-open span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: rgba(255, 255, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raf-rel-play { position: absolute; right: 10px; top: 0; margin-top: calc(100% - 54px); width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #000; cursor: pointer; opacity: 0; transform: translateY(6px); transition: opacity 0.16s, transform 0.16s; }
+.raf-rel-play svg { fill: currentColor; stroke: none; margin-left: 2px; }
+.raf-rel:is(:hover, :focus-within) .raf-rel-play { opacity: 1; transform: none; }
+.raf-wait { display: flex; align-items: center; gap: 12px; padding: 18px 0; font: 500 15px var(--raf-font); color: rgba(255, 255, 255, 0.7); }
+.raf-wait i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; animation: raf-wait 0.8s linear infinite; }
+@keyframes raf-wait { to { transform: rotate(1turn); } }
+.raf-hub .raf-group .raf-setting:last-child { border-bottom: 0; }
+.raf-hub .raf-stack { display: flex; flex-direction: column; gap: 14px; }
+.raf-hub .raf-stack > h2, .raf-detail h2.raf-h { margin: 0; font: 700 22px/1.2 var(--hb-title); letter-spacing: -0.015em; color: #fff; }
+.raf-hub .raf-numbers { display: inline-flex; align-items: center; gap: 8px; }
+.raf-hub .raf-numbers input { width: 84px; }
+@media (max-width: 860px) { .raf-sheet-top { padding: 24px 20px 14px 26px; flex-wrap: wrap; } .raf-sheet-top h1 { font-size: 32px; } .raf-hub .raf-sheet-body { padding: 6px 26px 40px; } }
+.raf-busy { margin-left: 10px; font: 500 12.5px var(--raf-font); color: #ffb3a8; }
+.raf-hub .raf-twin { flex: none; margin-left: auto; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: rgba(255, 255, 255, 0.62); }
+.raf-hub .raf-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px 18px; }
+.raf-hub .raf-form label { display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; color: rgba(255, 255, 255, 0.7); min-width: 0; }
+.raf-hub .raf-form :is(.raf-input, .raf-select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.raf-hub .raf-pair { display: flex; align-items: center; gap: 8px; }
+.raf-hub .raf-pair .raf-input { flex: 1 1 0; text-align: center; }
+.raf-hub .raf-songrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--hb-line); font-size: 14px; color: #fff; }
+.raf-hub .raf-songrow:last-child { border-bottom: 0; }
+.raf-hub .raf-songrow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.raf-hub .raf-songrow small { font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+.raf-hub .raf-songrow em { font: 500 13px var(--raf-font); color: rgba(255, 255, 255, 0.75); font-variant-numeric: tabular-nums; }

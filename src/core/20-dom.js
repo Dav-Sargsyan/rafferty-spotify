@@ -62,6 +62,18 @@ const ICONS = {
   broom: '<path d="M20 4l-7 7M9 10l5 5M11 9l4 4-3 6c-3 1.5-6 1.5-9 .5 1.500-1 2.500-2 3-4z"/>',
   metronome: '<path d="M8.500 3h7l3.500 18H5z"/><path d="M12 15l6-9M6 16h12"/>',
   skip: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
+  headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
+  scissors: '<circle cx="6" cy="6.5" r="2.8"/><circle cx="6" cy="17.5" r="2.8"/><path d="M8.3 8.100L20 17M8.3 15.900L20 7"/>',
+  list: '<path d="M4 6h10M4 12h10M4 18h6"/><path d="M18 8l.9 2.6 2.6.9-2.6.9L18 15l-.9-2.6-2.6-.9 2.6-.9z"/>',
+  sort: '<path d="M7 4v16M7 20l-3.5-3.500M7 20l3.5-3.500M13 6h8M13 12h6M13 18h3.5"/>',
+  inlist: '<path d="M4 6h16M4 12h8M4 18h6"/><path d="M14 16.5l2.5 2.5 4.5-5.5"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+  fresh: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v4M10 15h4"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+  screen: '<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9 20.500h6M7.5 13.500h9"/>',
+  level: '<path d="M4 9v6M8 6v12M12 8v8M16 5v14M20 9v6"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-3.500L4 9M4 4.500V9h4.500M4 13a8 8 0 0 0 14.5 3.500L20 15M20 19.500V15h-4.5"/>',
 };
 const icon = (name, size = 18) => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");

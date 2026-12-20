@@ -40,7 +40,7 @@ hub.open = (tab) => {
     player.on("songchange", paintAmbient),
   ];
   const onKey = (e) => {
-    if (e.key !== "Escape" || R.hotkeyPaused || ui._pop || document.querySelector(".raf-lyrics, .raf-wv-modal")) return;
+    if (e.key !== "Escape" || R.hotkeyPaused || ui._pop || R.sheet.now || document.querySelector(".raf-lyrics, .raf-wv-modal")) return;
     e.preventDefault(); e.stopPropagation();
     hub.close();
   };
@@ -90,6 +90,7 @@ hub.toggle = (tab) => (hub.el ? hub.close() : hub.open(tab));
 const HUB_TABS = [
   ["market", "Плагины"],
   ["themes", "Темы"],
+  ["fresh", "Новинки"],
   ["sound", "Эквалайзер"],
   ["import", "Перенос"],
   ["stats", "Статистика"],
@@ -107,7 +108,7 @@ hub.render = () => {
   const keep = old && same ? old.scrollTop : 0;
   hub.shown = hub.tab;
   hub.nav.querySelectorAll("[data-tab]").forEach((b) => { const on = b.dataset.tab === hub.tab; b.classList.toggle("is-active", on); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
-  const page = { market: pageMarket, themes: pageThemes, sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), import: () => pluginPage("import", "Плагин «Перенос плейлистов» выключен.", "Включить перенос", "import"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
+  const page = { market: pageMarket, themes: pageThemes, fresh: () => pluginPage("releases", "Плагин «Новинки и дискография» выключен.", "Включить", "fresh"), sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), import: () => pluginPage("import", "Плагин «Перенос плейлистов» выключен.", "Включить перенос", "import"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
   hub.body.replaceChildren(hub.tab === "market" ? page : h("main", { class: "raf-hub-scroll" }, page));
   hub.body.classList.toggle("is-fresh", !same);
   const now = scroller();
@@ -128,7 +129,7 @@ hub.placeThumbs = () => {
 function pluginPage(id, offText, btnText, ic) {
   const p = plugins.get(id);
   if (p && p.status === "running" && p.def.panel) {
-    try { return h("div", { class: "raf-page" }, p.def.panel(p.ctx)); }
+    try { return h("div", { class: "raf-page" + (id === "releases" ? " is-wide" : "") }, p.def.panel(p.ctx)); }
     catch (e) { return h("div", { class: "raf-page" }, h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message)); }
   }
   return h("div", { class: "raf-page" }, h("section", { class: "raf-section" },
@@ -160,7 +161,7 @@ hub.refreshStatuses = () => {
 
 // ---------- Плагины: слева список, справа выбранный плагин ----------
 // Плагины, у которых в меню своя вкладка
-const PLUGIN_TAB = { equalizer: ["sound", "Открыть эквалайзер"], import: ["import", "Открыть перенос"], stats: ["stats", "Открыть статистику"] };
+const PLUGIN_TAB = { releases: ["fresh", "Открыть новинки"], equalizer: ["sound", "Открыть эквалайзер"], import: ["import", "Открыть перенос"], stats: ["stats", "Открыть статистику"] };
 
 let selectedPlugin = null;
 

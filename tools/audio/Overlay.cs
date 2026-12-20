@@ -1,0 +1,547 @@
+﻿// Rafferty Audio: всё, что видно поверх окон, и клавиши, которые работают из игры.
+//
+// Текст песни рисует модуль, а не страница: когда Spotify свёрнут, Chromium замедляет таймеры
+// страницы, и строки отставали бы. Страница один раз присылает весь текст и говорит, где сейчас
+// песня (/overlay/sync), а строки по времени переключает модуль.
+//
+// Окно пропускает мышь насквозь и не забирает фокус. Поток окон запускается, только когда
+// понадобился: пока текст и клавиши выключены, он не существует.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace RaffertyAudio
+{
+    // ---------- События для страницы ----------
+    // Страница держит один запрос /events и получает ответ, как только что-то случилось:
+    // нажали клавишу, сменились наушники. Опроса нет.
+    static class Signals
+    {
+        static readonly object Sync = new object();
+        static readonly List<KeyValuePair<long, string>> List = new List<KeyValuePair<long, string>>();
+        static long seq;
+        static int lastClient = Environment.TickCount - 3600000;
+
+        public static bool Listening { get { return Environment.TickCount - Volatile.Read(ref lastClient) < 45000; } }
+
+        public static void Push(string what)
+        {
+            lock (Sync)
+            {
+                List.Add(new KeyValuePair<long, string>(++seq, what));
+                if (List.Count > 64) List.RemoveAt(0);
+                Monitor.PulseAll(Sync);
+            }
+        }
+
+        // after < 0 — только узнать текущий номер
+        public static string Wait(long after, int ms)
+        {
+            Volatile.Write(ref lastClient, Environment.TickCount);
+            var items = new StringBuilder();
+            long now;
+            lock (Sync)
+            {
+                int end = Environment.TickCount + ms;
+                if (after > seq) after = seq;   // модуль перезапускался, счёт начался заново
+                while (after >= 0 && seq <= after)
+                {
+                    int left = end - Environment.TickCount;
+                    if (left <= 0) break;
+                    Monitor.Wait(Sync, left);
+                }
+                now = seq;
+                if (after >= 0)
+                    foreach (var kv in List) if (kv.Key > after) items.Append(items.Length > 0 ? "," : "").Append('"').Append(Program.Json(kv.Value)).Append('"');
+            }
+            Volatile.Write(ref lastClient, Environment.TickCount);
+            return "{\"ok\":true,\"seq\":" + now + ",\"items\":[" + items + "]}";
+        }
+    }
+
+    // Готовый рисунок строки; Mid — середина главной строки: по ней выравниваются соседние рисунки
+    sealed class Pic { public Bitmap B; public int Mid; }
+
+    struct Line { public int T; public string Text, Sub; }
+
+    sealed class OverlayStyle
+    {
+        public bool On, Next = true, Sub = true, Plate, HideInSpotify, HidePaused = true;
+        public int Size = 34;
+        public Color Color = Color.White;
+        public string Font = "";
+
+        public static OverlayStyle Parse(Dictionary<string, string> q, OverlayStyle old)
+        {
+            var s = (OverlayStyle)old.MemberwiseClone();
+            string v; int n;
+            if (q.TryGetValue("on", out v)) s.On = v == "1";
+            if (q.TryGetValue("next", out v)) s.Next = v == "1";
+            if (q.TryGetValue("sub", out v)) s.Sub = v == "1";
+            if (q.TryGetValue("plate", out v)) s.Plate = v == "1";
+            if (q.TryGetValue("inspotify", out v)) s.HideInSpotify = v == "1";
+            if (q.TryGetValue("paused", out v)) s.HidePaused = v == "1";
+            if (q.TryGetValue("font", out v)) s.Font = v;
+            if (q.TryGetValue("size", out v) && int.TryParse(v, out n)) s.Size = Math.Max(16, Math.Min(96, n));
+            if (q.TryGetValue("color", out v) && int.TryParse(v, System.Globalization.NumberStyles.HexNumber, null, out n)) s.Color = Color.FromArgb(255, (n >> 16) & 255, (n >> 8) & 255, n & 255);
+            return s;
+        }
+    }
+
+    // ---------- Прозрачное окно ----------
+    class Layer : Form
+    {
+        [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; public PT(int x, int y) { X = x; Y = y; } }
+        [StructLayout(LayoutKind.Sequential)] struct SZ { public int W, H; public SZ(int w, int h) { W = w; H = h; } }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte Op, Flags, Alpha, Format; }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr dst, ref PT pos, ref SZ size, IntPtr src, ref PT srcPos, int key, ref BLEND blend, int flags);
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+
+        const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_TOPMOST = 8, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
+
+        public bool Movable;
+        public Action Moved, RightClick;
+
+        public Layer()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get { var p = base.CreateParams; p.ExStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE; return p; }
+        }
+
+        public void SetMovable(bool on)
+        {
+            Movable = on;
+            int ex = GetWindowLong(Handle, -20);
+            SetWindowLong(Handle, -20, on ? ex & ~WS_EX_TRANSPARENT : ex | WS_EX_TRANSPARENT);
+        }
+
+        // Другие окна «поверх всех» и игры при переключении оказываются выше: поднимаемся обратно
+        public void Raise() { SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int NCHITTEST = 0x84, NCRBUTTONUP = 0xA5, EXITSIZEMOVE = 0x232, MOUSEACTIVATE = 0x21;
+            if (m.Msg == NCHITTEST && Movable) { m.Result = new IntPtr(2); return; }        // тащить за любое место
+            if (m.Msg == MOUSEACTIVATE) { m.Result = new IntPtr(3); return; }               // фокус не забираем
+            if (m.Msg == NCRBUTTONUP && Movable) { if (RightClick != null) RightClick(); return; }
+            base.WndProc(ref m);
+            if (m.Msg == EXITSIZEMOVE && Moved != null) Moved();
+        }
+
+        public void Draw(Bitmap bmp, Point at, byte alpha)
+        {
+            IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = IntPtr.Zero, old = IntPtr.Zero;
+            try
+            {
+                hb = bmp.GetHbitmap(Color.FromArgb(0));
+                old = SelectObject(mem, hb);
+                var pos = new PT(at.X, at.Y); var size = new SZ(bmp.Width, bmp.Height); var zero = new PT(0, 0);
+                var blend = new BLEND { Op = 0, Flags = 0, Alpha = alpha, Format = 1 };
+                UpdateLayeredWindow(Handle, screen, ref pos, ref size, mem, ref zero, 0, ref blend, 2);
+            }
+            finally
+            {
+                if (old != IntPtr.Zero) SelectObject(mem, old);
+                if (hb != IntPtr.Zero) DeleteObject(hb);
+                DeleteDC(mem); ReleaseDC(IntPtr.Zero, screen);
+            }
+        }
+    }
+
+    // ---------- Рисование текста ----------
+    static class Ink
+    {
+        public static FontFamily Family(string name)
+        {
+            foreach (string n in new[] { name, "Segoe UI Variable Display", "Segoe UI", "Arial" })
+            {
+                if (string.IsNullOrEmpty(n)) continue;
+                try { var f = new FontFamily(n); if (f.IsStyleAvailable(FontStyle.Bold) || f.IsStyleAvailable(FontStyle.Regular)) return f; } catch { }
+            }
+            return FontFamily.GenericSansSerif;
+        }
+
+        static readonly StringFormat Center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisWord };
+
+        // Контур текста, вписанный по ширине: длинная строка сначала чуть мельче, потом в две
+        public static GraphicsPath Fit(string text, FontFamily fam, bool bold, float size, float min, float width, float top, out float height)
+        {
+            var style = bold && fam.IsStyleAvailable(FontStyle.Bold) ? FontStyle.Bold : FontStyle.Regular;
+            for (float em = size; ; em -= Math.Max(1f, size * 0.06f))
+            {
+                bool last = em <= min;
+                if (last) em = min;
+                var p = new GraphicsPath { FillMode = FillMode.Winding };
+                float lh = em * fam.GetLineSpacing(style) / fam.GetEmHeight(style);
+                p.AddString(text, fam, (int)style, em, new RectangleF(0, top, width, last ? lh * 2.1f : lh * 1.05f), Center);
+                var one = new GraphicsPath();
+                one.AddString(text, fam, (int)style, em, new PointF(0, 0), StringFormat.GenericTypographic);
+                float w = one.GetBounds().Width; one.Dispose();
+                if (w <= width * 0.98f || last) { height = w <= width * 0.98f ? lh : lh * 2f; return p; }
+                p.Dispose();
+            }
+        }
+
+        // Мягкая тень: читается и на белой странице, и на снегу в игре
+        public static void Paint(Graphics g, GraphicsPath p, Color c, float size)
+        {
+            for (int i = 5; i >= 1; i--)
+                using (var pen = new Pen(Color.FromArgb(i == 1 ? 110 : 26, 0, 0, 0), size * 0.055f * i) { LineJoin = LineJoin.Round })
+                    g.DrawPath(pen, p);
+            using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        public static GraphicsPath Round(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath(); float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure(); return p;
+        }
+
+        public static Graphics Open(Bitmap b)
+        {
+            var g = Graphics.FromImage(b);
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.CompositingQuality = CompositingQuality.HighQuality;
+            return g;
+        }
+
+        public static void Blit(Graphics g, Bitmap b, float alpha, int dy, int dx)
+        {
+            if (b == null || alpha <= 0.004f) return;
+            using (var a = new ImageAttributes())
+            {
+                a.SetColorMatrix(new ColorMatrix { Matrix33 = Math.Min(1f, alpha) });
+                g.DrawImage(b, new Rectangle(dx, dy, b.Width, b.Height), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel, a);
+            }
+        }
+    }
+
+    // ---------- Экран: текст, подсказка, клавиши ----------
+    static class Stage
+    {
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+
+        static readonly object Sync = new object();
+        static Control ui;            // хозяин потока окон, он же принимает клавиши
+        static readonly string PosFile = Path.Combine(Program.Home, "overlay-pos.txt");
+
+        static Control Ui()
+        {
+            lock (Sync)
+            {
+                if (ui != null) return ui;
+                var ready = new ManualResetEvent(false);
+                var t = new Thread(delegate ()
+                {
+                    // Чёткие буквы на экранах с масштабом 125–200%
+                    try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+                    var c = new KeySink(); c.CreateControl(); var h = c.Handle;
+                    ui = c; ready.Set();
+                    Application.Run();
+                }) { IsBackground = true, Name = "overlay" };
+                t.SetApartmentState(ApartmentState.STA);
+                t.Start();
+                ready.WaitOne(5000);
+                return ui;
+            }
+        }
+        static void Do(Action a) { Ui().BeginInvoke((MethodInvoker)delegate { try { a(); } catch (Exception e) { Program.Log("экран: " + e.Message); } }); }
+        static T Ask<T>(Func<T> f) { return (T)Ui().Invoke(f); }
+
+        // ----- клавиши из игры -----
+        sealed class KeySink : Control
+        {
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x312) { string a; if (keys.TryGetValue(m.WParam.ToInt32(), out a)) Signals.Push("key:" + a); return; }
+                base.WndProc(ref m);
+            }
+        }
+        static readonly Dictionary<int, string> keys = new Dictionary<int, string>();
+
+        // set: "действие:модификаторы:код;…". Возвращает действия, клавиши которых занял кто-то другой
+        public static string SetKeys(string set)
+        {
+            if (ui == null && set.Length == 0) return "";
+            return Ask(delegate
+            {
+                foreach (int id in keys.Keys) UnregisterHotKey(ui.Handle, id);
+                keys.Clear();
+                var busy = new List<string>(); int n = 1;
+                foreach (string one in set.Split(';'))
+                {
+                    string[] p = one.Split(':'); uint mods, vk;
+                    if (p.Length != 3 || p[0].Length > 24 || !uint.TryParse(p[1], out mods) || !uint.TryParse(p[2], out vk) || vk == 0 || vk > 254 || keys.Count >= 24) continue;
+                    // Громкость можно держать зажатой, остальное срабатывает один раз
+                    if (RegisterHotKey(ui.Handle, n, (mods & 7) | (p[0].StartsWith("vol") ? 0u : 0x4000u), vk)) keys[n] = p[0]; else busy.Add(p[0]);
+                    n++;
+                }
+                return string.Join(",", busy.ToArray());
+            });
+        }
+
+        // ----- короткая подсказка сверху экрана -----
+        static Layer tip; static Bitmap tipBmp; static System.Windows.Forms.Timer tipTimer; static int tipStart;
+
+        public static void Flash(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (text.Length > 120) text = text.Substring(0, 119) + "…";
+            Do(delegate
+            {
+                if (tip == null)
+                {
+                    tip = new Layer(); tip.Show();
+                    tipTimer = new System.Windows.Forms.Timer { Interval = 16 };
+                    tipTimer.Tick += delegate { TipFrame(); };
+                }
+                var scr = Screen.PrimaryScreen.Bounds;
+                float k = scr.Height / 1080f, em = 19 * k, h;
+                int w = (int)(520 * k), pad = (int)(22 * k);
+                using (var fam = Ink.Family(""))
+                using (var p = Ink.Fit(text, fam, true, em, em * 0.8f, w - pad * 2, 0, out h))
+                {
+                    var b = p.GetBounds();
+                    var bmp = new Bitmap(w, (int)(h + pad * 1.3f) + 2, PixelFormat.Format32bppPArgb);
+                    using (var g = Ink.Open(bmp))
+                    {
+                        float bw = Math.Min(w - 2, b.Width + pad * 2);
+                        using (var plate = Ink.Round(new RectangleF((w - bw) / 2, 1, bw, bmp.Height - 2), bmp.Height / 2f))
+                        using (var br = new SolidBrush(Color.FromArgb(232, 18, 18, 20))) g.FillPath(br, plate);
+                        using (var m = new Matrix()) { m.Translate(w / 2f - (b.X + b.Width / 2), bmp.Height / 2f - (b.Y + b.Height / 2)); p.Transform(m); }
+                        using (var br = new SolidBrush(Color.White)) g.FillPath(br, p);
+                    }
+                    if (tipBmp != null) tipBmp.Dispose();
+                    tipBmp = bmp;
+                }
+                bool shown = tipTimer.Enabled && Environment.TickCount - tipStart < 1600;
+                tipStart = Environment.TickCount - (shown ? 160 : 0);
+                tip.Raise(); tipTimer.Start(); TipFrame();
+            });
+        }
+        static void TipFrame()
+        {
+            int t = Environment.TickCount - tipStart; float a = t < 160 ? t / 160f : t < 1700 ? 1f : 1f - (t - 1700) / 260f;
+            var scr = Screen.PrimaryScreen.Bounds;
+            if (a <= 0) { tipTimer.Stop(); a = 0; }
+            tip.Draw(tipBmp, new Point(scr.X + (scr.Width - tipBmp.Width) / 2, scr.Y + (int)(scr.Height * 0.045f) - (int)((1 - Math.Max(0, a)) * 8)), (byte)(255 * a));
+            tipTimer.Interval = t > 200 && t < 1650 ? 60 : 16;
+        }
+
+        // ----- текст песни -----
+        static volatile OverlayStyle style = new OverlayStyle();
+        static Layer win;
+        static System.Windows.Forms.Timer next, frame, watch;
+        static List<Line> lines = new List<Line>();
+        static string title = "";
+        static int basePos, baseTick; static bool playing; static double rate = 1;
+        static int shownIdx = -3; static string shownKey = "";
+        static Pic cur, prev; static int fadeAt; static bool hidden = true, moving; static int movingTill;
+        static PointF center; static bool hasPos;
+
+        public static bool OverlayOn { get { return style.On; } }
+        public static bool Moving { get { return moving; } }
+
+        static int Pos() { return playing ? basePos + (int)((Environment.TickCount - baseTick) * rate) : basePos; }
+
+        public static void SetStyle(Dictionary<string, string> q)
+        {
+            var s = OverlayStyle.Parse(q, style);
+            style = s;
+            if (!s.On && win == null) return;
+            Do(delegate { Ensure(); if (!s.On) EndMove(); shownKey = ""; Step(); });
+        }
+
+        // Текст целиком: «миллисекунды \t строка \t перевод» построчно
+        public static void SetSong(string name, string body)
+        {
+            var l = new List<Line>();
+            foreach (string raw in body.Split('\n'))
+            {
+                string[] p = raw.TrimEnd('\r').Split('\t'); int t;
+                if (p.Length < 2 || !int.TryParse(p[0], out t) || l.Count > 2000) continue;
+                l.Add(new Line { T = t, Text = Clip(p[1]), Sub = p.Length > 2 ? Clip(p[2]) : "" });
+            }
+            l.Sort((a, b) => a.T.CompareTo(b.T));
+            if (win == null && !style.On) { lines = l; title = name; return; }
+            Do(delegate { lines = l; title = name; shownKey = ""; Step(); });
+        }
+        static string Clip(string s) { s = s.Trim(); return s.Length > 300 ? s.Substring(0, 300) : s; }
+
+        public static void Sync2(int pos, bool play, double speed)
+        {
+            int tick = Environment.TickCount;
+            if (win == null && !style.On) { basePos = pos; baseTick = tick; playing = play; rate = speed; return; }
+            Do(delegate { basePos = pos; baseTick = tick; playing = play; rate = speed; Step(); });
+        }
+
+        public static void Move(bool on) { Do(delegate { Ensure(); if (on) { moving = true; movingTill = Environment.TickCount + 120000; win.SetMovable(true); shownKey = ""; Step(); } else EndMove(); }); }
+        static void EndMove() { if (!moving) return; moving = false; win.SetMovable(false); shownKey = ""; Step(); Signals.Push("overlay:placed"); }
+        public static void ResetPos() { try { File.Delete(PosFile); } catch { } Do(delegate { hasPos = false; shownKey = ""; if (win != null) Step(); }); }
+
+        static void Ensure()
+        {
+            if (win != null) return;
+            try
+            {
+                string[] p = Program.ReadText(PosFile).Split(' '); int x, y;
+                if (p.Length == 2 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y)) { center = new PointF(x, y); hasPos = true; }
+            }
+            catch { }
+            win = new Layer(); win.Show();
+            win.Moved = delegate
+            {
+                center = new PointF(win.Left + win.Width / 2f, win.Top + (cur != null ? cur.Mid : win.Height / 2)); hasPos = true;
+                try { File.WriteAllText(PosFile, (int)center.X + " " + (int)center.Y); } catch { }
+                movingTill = Environment.TickCount + 120000; shownKey = ""; Step();
+            };
+            win.RightClick = EndMove;
+            next = new System.Windows.Forms.Timer(); next.Tick += delegate { next.Stop(); Step(); };
+            frame = new System.Windows.Forms.Timer { Interval = 15 }; frame.Tick += delegate { Frame(); };
+            watch = new System.Windows.Forms.Timer { Interval = 700 }; watch.Tick += delegate { if (moving && Environment.TickCount - movingTill > 0) EndMove(); Step(); if (!hidden) win.Raise(); };
+        }
+
+        static Screen Where() { return hasPos ? Screen.FromPoint(Point.Round(center)) : Screen.PrimaryScreen; }
+
+        static bool ShouldHide()
+        {
+            if (moving) return false;
+            if (!style.On || (lines.Count == 0)) return true;
+            if (!playing && style.HidePaused) return true;
+            if (style.HideInSpotify && Spotify.IsForeground()) return true;
+            return Spotify.Root() == null;
+        }
+
+        // Решает, что показать сейчас, и назначает следующий шаг
+        static void Step()
+        {
+            if (win == null) return;
+            watch.Enabled = style.On || moving;
+            next.Stop();
+            int pos = Pos(), i = -1;
+            for (int lo = 0, hi = lines.Count - 1; lo <= hi;) { int mid = (lo + hi) / 2; if (lines[mid].T <= pos) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+            bool hide = ShouldHide();
+            string main, sub, after;
+            if (moving) { main = "Перетащите текст сюда"; sub = "Закончить: правая кнопка мыши"; after = ""; }
+            else if (hide) { main = sub = after = ""; }
+            else
+            {
+                main = i >= 0 ? lines[i].Text : title; sub = i >= 0 && style.Sub ? lines[i].Sub : "";
+                after = style.Next && i + 1 < lines.Count ? lines[i + 1].Text : "";
+                if (i >= 0 && main.Length == 0) after = "";   // проигрыш: экран чистый
+            }
+            string key = main + "\n" + sub + "\n" + after + "\n" + (moving ? "m" : "");
+            if (key != shownKey || i != shownIdx)
+            {
+                if (key != shownKey) { shownKey = key; Show(Render(main, sub, after)); }
+                shownIdx = i;
+            }
+            if (playing && !hide && i + 1 < lines.Count) { next.Interval = Math.Max(10, Math.Min(60000, (int)((lines[i + 1].T - pos) / rate) + 1)); next.Start(); }
+        }
+
+        static Pic Render(string main, string sub, string after)
+        {
+            if (main.Length == 0 && after.Length == 0) return null;
+            var area = Where().Bounds;
+            float k = area.Height / 1080f, em = style.Size * k;
+            int w = (int)Math.Min(area.Width * 0.82f, em * 34), pad = (int)(em * 0.7f);
+            using (var fam = Ink.Family(style.Font))
+            {
+                float y = pad * 0.6f, h1 = 0, h2 = 0, h3 = 0;
+                GraphicsPath a = null, b = null, c = null;
+                if (main.Length > 0) { a = Ink.Fit(main, fam, true, em, em * 0.72f, w - pad * 2, y, out h1); y += h1 * 1.04f; }
+                if (sub.Length > 0) { b = Ink.Fit(sub, fam, false, em * 0.6f, em * 0.5f, w - pad * 2, y, out h2); y += h2 * 1.1f; }
+                if (after.Length > 0) { c = Ink.Fit(after, fam, true, em * 0.58f, em * 0.44f, w - pad * 2, y + em * 0.1f, out h3); y += h3 + em * 0.1f; }
+                var bmp = new Bitmap(w, (int)(y + pad * 0.6f), PixelFormat.Format32bppPArgb);
+                using (var g = Ink.Open(bmp))
+                {
+                    if (style.Plate || moving)
+                    {
+                        float bw = 0; foreach (var p in new[] { a, b, c }) if (p != null) bw = Math.Max(bw, p.GetBounds().Width);
+                        bw = Math.Min(w - 2, bw + pad * 2.2f);
+                        using (var r = Ink.Round(new RectangleF((w - bw) / 2, 1, bw, bmp.Height - 2), em * 0.55f))
+                        using (var br = new SolidBrush(Color.FromArgb(moving ? 215 : 168, 14, 14, 16))) g.FillPath(br, r);
+                    }
+                    using (var m = new Matrix())
+                    {
+                        m.Translate(pad, 0);
+                        foreach (var p in new[] { a, b, c }) if (p != null) p.Transform(m);
+                    }
+                    if (a != null) Ink.Paint(g, a, style.Color, em);
+                    if (b != null) Ink.Paint(g, b, Color.FromArgb(225, 255, 255, 255), em * 0.6f);
+                    if (c != null) Ink.Paint(g, c, Color.FromArgb(135, 255, 255, 255), em * 0.58f);
+                }
+                foreach (var p in new[] { a, b, c }) if (p != null) p.Dispose();
+                return new Pic { B = bmp, Mid = (int)(pad * 0.6f + (h1 > 0 ? h1 : em) / 2) };
+            }
+        }
+
+        static void Show(Pic pic)
+        {
+            if (prev != null) prev.B.Dispose();
+            prev = cur; cur = pic;
+            fadeAt = Environment.TickCount;
+            if (cur != null) hidden = false;
+            frame.Start(); Frame();
+        }
+
+        static void Frame()
+        {
+            float t = moving ? 1f : Math.Min(1f, (Environment.TickCount - fadeAt) / 240f), e = 1 - (1 - t) * (1 - t) * (1 - t);
+            Pic a = t < 1f ? prev : null, b = cur;
+            int w = Math.Max(a != null ? a.B.Width : 0, b != null ? b.B.Width : 0), mid = Math.Max(a != null ? a.Mid : 0, b != null ? b.Mid : 0);
+            int h = Math.Max(a != null ? mid - a.Mid + a.B.Height : 0, b != null ? mid - b.Mid + b.B.Height : 0);
+            if (w == 0) { w = h = 1; }   // строка погасла: пустое окно
+            var area = Where().Bounds;
+            var c = hasPos ? center : new PointF(area.X + area.Width / 2f, area.Y + area.Height * 0.85f);
+            using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    if (a != null) Ink.Blit(g, a.B, 1 - e, mid - a.Mid - (int)(e * h * 0.05f), (w - a.B.Width) / 2);
+                    if (b != null && t < 1f) Ink.Blit(g, b.B, e, mid - b.Mid + (int)((1 - e) * h * 0.07f), (w - b.B.Width) / 2);
+                    else if (b != null) g.DrawImageUnscaled(b.B, (w - b.B.Width) / 2, mid - b.Mid);
+                }
+                int x = (int)Math.Max(area.Left, Math.Min(area.Right - w, c.X - w / 2f)), y = (int)Math.Max(area.Top, Math.Min(area.Bottom - h, c.Y - mid));
+                win.Draw(bmp, new Point(x, y), 255);
+            }
+            if (t >= 1f)
+            {
+                frame.Stop();
+                if (prev != null) { prev.B.Dispose(); prev = null; }
+                if (cur == null) hidden = true;
+            }
+        }
+    }
+}

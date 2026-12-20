@@ -91,7 +91,7 @@ R.gqlDefAsync = async (name) => {
   let def = R.gqlDef(name);
   if (def) return def;
   if (performance.now() - (gqlMissing.get(name) ?? -1e9) < 300000) return null;
-  const files = ["xpui-routes-search.js", ...new Set(performance.getEntriesByType("resource").map((e) => e.name).filter((n) => /\/[\w-]+\.js$/.test(n) && n.startsWith(location.origin)).map((n) => n.split("/").pop()))];
+  const files = [...new Set(["xpui-routes-search.js", "xpui-routes-artist.js", "xpui-routes-album.js", "dwp-whats-new-feed.js", ...performance.getEntriesByType("resource").map((e) => e.name).filter((n) => /\/[\w-]+\.js$/.test(n) && n.startsWith(location.origin)).map((n) => n.split("/").pop())])];
   const re = new RegExp(`"${name}","(query|mutation)","([0-9a-f]{64})"`);
   for (const f of files) {
     try {

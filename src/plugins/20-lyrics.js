@@ -3,7 +3,7 @@
 // одним setTimeout, рассчитанным по позиции трека. Заливка строки и прогресс-бар — CSS-анимации
 // с вычисленной длительностью, поэтому браузер рисует их сам, без JS на каждый кадр.
 
-const lyrics = (R.lyrics = { open: () => {}, close: () => {}, toggle: () => {}, edit: () => {} });
+const lyrics = (R.lyrics = { open: () => {}, close: () => {}, toggle: () => {}, edit: () => {}, events: new Emitter(), extra: null });
 
 // ---------- Источники ----------
 function parseLrc(text) {
@@ -148,6 +148,9 @@ plugins.define({
     { key: "blurFar", type: "toggle", label: "Размывать дальние строки", default: true, hint: "Красивее, но немного больше нагрузка на видеокарту", hidden: true },
     { key: "offset", type: "slider", label: "Сдвиг синхронизации", min: -2000, max: 2000, step: 50, default: 0, format: (v) => (v > 0 ? "+" : "") + v + " мс", hint: "Если текст спешит или отстаёт от голоса" },
     { key: "replaceNative", type: "toggle", label: "Открывать вместо текста Spotify", default: false, hint: "Кнопка «Текст» Spotify будет открывать Rafferty" },
+    { key: "trans", type: "toggle", label: "Перевод под строкой", default: false, hint: "На русский. Берётся у Spotify, если он есть для песни" },
+    { key: "transWeb", type: "toggle", label: "Переводить через MyMemory", default: false, hint: "Когда у Spotify перевода нет. Текст песни отправляется на сервер MyMemory, бесплатно примерно две-три песни в день. Готовые переводы хранятся на компьютере" },
+    { key: "say", type: "toggle", label: "Произношение латиницей", default: false, hint: "Для корейских, японских и других песен не на латинице и кириллице" },
     // ----- Оформление -----
     { key: "font", type: "select", label: "Шрифт текста", default: "", options: [{ value: "", label: "Как в Spotify" }, { value: "Segoe UI Variable Display", label: "Segoe UI" }, { value: "Bahnschrift", label: "Bahnschrift" }, { value: "Trebuchet MS", label: "Trebuchet" }, { value: "Georgia", label: "Georgia (с засечками)" }, { value: "Gabriola", label: "Gabriola (рукописный)" }, { value: "Consolas", label: "Consolas (моноширинный)" }], hidden: true },
     { key: "weight", type: "select", label: "Жирность", default: "700", options: [{ value: "400", label: "Обычный" }, { value: "600", label: "Полужирный" }, { value: "700", label: "Жирный" }, { value: "800", label: "Очень жирный" }], hidden: true },
@@ -228,6 +231,7 @@ plugins.define({
           h("span", { class: "raf-wordmark raf-ly-mark" }, "rafferty"),
           els.source,
           h("span", { class: "raf-grow" }),
+          (els.transBtn = h("button", { class: "raf-ly-editbtn", "aria-pressed": "false", onClick: () => ctx.set("trans", !ctx.get("trans")) }, icon("list", 16), "Перевод")),
           h("button", { class: "raf-ly-editbtn", onClick: () => editMode(true) }, icon("brush", 16), "Изменить вид"),
           h("button", { class: "raf-iconbtn", "aria-label": "Полный экран", title: "Полный экран (F)", onClick: toggleFullscreen }, icon("expand", 18)),
           h("button", { class: "raf-iconbtn", "aria-label": "Закрыть", title: "Закрыть (Esc)", onClick: () => lyrics.close() }, icon("close", 20))),
@@ -349,7 +353,7 @@ plugins.define({
     // ---------- Редактор вида: прямо поверх текста ----------
     // Внизу док с наглядными элементами, сверху тот же экран в уменьшенном виде. Всё применяется сразу.
     const DEFS = new Map(plugins.get("lyrics").def.settings.map((x) => [x.key, x]));
-    const LOOK_KEYS = [...DEFS.keys()].filter((k) => k !== "offset" && k !== "replaceNative");
+    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "transWeb", "say"].includes(k));
     const look = (over) => Object.fromEntries(LOOK_KEYS.map((k) => [k, k in over ? over[k] : DEFS.get(k).default]));
     const PRESETS = [
       ["Обычный", look({})],
@@ -359,8 +363,8 @@ plugins.define({
       ["Минимум", look({ fontSize: 34, weight: "400", background: "solid", showInfo: false, align: "center", glow: false, blurFar: false, fill: false, dim: 24 })],
       ["Машинка", look({ font: "Consolas", fontSize: 30, weight: "400", background: "solid", side: "right", coverSize: 70, gap: 14, glow: false, blurFar: false, dim: 40, activeColor: "accent" })],
     ];
-    const ED_TABS = [["presets", "Готовые виды"], ["text", "Шрифт"], ["place", "Размер и место"], ["lines", "Подсветка строк"], ["cover", "Обложка и плеер"], ["bg", "Фон"], ["sync", "Совпадение с голосом"]];
-    const FRAME_OF = { text: "text", place: "text", lines: "text", cover: "cover", bg: "bg", sync: "text" };
+    const ED_TABS = [["presets", "Готовые виды"], ["text", "Шрифт"], ["place", "Размер и место"], ["lines", "Подсветка строк"], ["cover", "Обложка и плеер"], ["bg", "Фон"], ["sub", "Перевод"], ["sync", "Совпадение с голосом"]];
+    const FRAME_OF = { text: "text", place: "text", lines: "text", cover: "cover", bg: "bg", sync: "text", sub: "text" };
     const FRAME_NAME = { text: "Текст песни", cover: "Обложка и плеер", bg: "Фон" };
     const SAMPLE = ["Так выглядят строки,", "которые уже спели", "А это строка, которую поют сейчас", "Так выглядят строки,", "до которых ещё не дошли", "Ля-ля-ля"];
     const ed = { on: false, tab: "presets", undo: [], start: null };
@@ -455,6 +459,10 @@ plugins.define({
           h("div", { class: "raf-ed-col" }, ctx.get("background") === "cover" ? range("bgBlur", "Размытие обложки") : null, range("shade", "Затемнение, чтобы текст читался")),
         ];
       },
+      sub: () => [
+        group("Под каждой строкой", flips(flip("trans", "Перевод на русский"), flip("say", "Произношение латиницей"))),
+        ctx.get("trans") ? group("Если у Spotify перевода нет", flips(flip("transWeb", "Переводить через MyMemory")), h("div", { class: "raf-ed-note" }, "Текст песни отправится на сервер MyMemory. Бесплатно получается две-три песни в день, готовые переводы хранятся на компьютере.")) : null,
+      ],
       sync: () => {
         const val = h("b", { class: "raf-ed-ms" });
         const paint = () => { const v = ctx.get("offset"); val.textContent = v === 0 ? "точно" : `${Math.abs(v) / 1000} с ${v > 0 ? "раньше" : "позже"}`; };
@@ -634,7 +642,31 @@ plugins.define({
       els.scroller.scrollTop = 0;
       active = -1;
       sync(true);
+      paintSubs();
     };
+
+    // Перевод и произношение: вторая строка под каждой, приходит чуть позже текста
+    let subRun = 0;
+    const paintSubs = async (asked) => {
+      const my = ++subRun, item = player.item(), d = data;
+      if (!root || !d) return;
+      els.transBtn.classList.toggle("is-on", ctx.get("trans"));
+      els.transBtn.setAttribute("aria-pressed", String(ctx.get("trans")));
+      if (ctx.get("trans") || ctx.get("say")) els.source.textContent = [d.source, "ищу перевод"].filter(Boolean).join(", ");
+      const x = await lyrics.layers(item, d, player.duration()).catch((e) => { warn("перевод", e); return null; });
+      if (my !== subRun || !root || data !== d) return;
+      lines.forEach((el, i) => {
+        el.querySelectorAll(".raf-ly-sub").forEach((n) => n.remove());
+        for (const [k, cls] of [["say", " is-say"], ["tr", ""]]) if (x && x[k] && x[k][i]) el.append(h("div", { class: "raf-ly-sub" + cls }, x[k][i]));
+      });
+      els.source.textContent = [d.source, x && x.from].filter(Boolean).join(", ");
+      applyScroll(false);
+      if (!asked || !ctx.get("trans") || !x) return;
+      if (x.russian) R.toast("Песня уже на русском");
+      else if (x.note === "none") editMode(true, "sub");
+      else if (x.note) R.toast("Перевод: " + x.note, { ms: 4000 });
+    };
+    ctx.on(lyrics.events, "extra", () => { paintSubs(true); if (ed.on && ed.tab === "sub") paintDock(); });
 
     // ---------- Синхронизация ----------
     const findIndex = (t) => {

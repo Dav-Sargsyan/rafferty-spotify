@@ -63,6 +63,7 @@ async function devAudioReport() {
   // Скрипт стоит первым в <head>: стили и тема применяются до первой отрисовки Spotify
   addStyle("ui", STYLES.ui);
   addStyle("hub", STYLES.hub);
+  addStyle("sheet", STYLES.sheet);
   try { themes.apply(); } catch (e) { warn("тема не применилась:", e); }
   plugins.loadUserPlugins();
 
@@ -107,7 +108,14 @@ async function devAudioReport() {
   let lastCheck = Date.now();
   window.addEventListener("focus", () => { if (Date.now() - lastCheck > 30 * 60000) { lastCheck = Date.now(); checkUpdateNotice(); } });
 
-  if (DEV) { setTimeout(devReport, 32000); devAudioReport(); devLayoutWatch(); }
+  if (DEV) {
+    let boot = null;
+    setTimeout(async () => { const q = await player.api.getQueue(); boot = { ctx: player.state && player.state.context && player.state.context.uri, queued: q.queued.map((x) => x.name), swept: settings.get("p:wave:swept") }; }, 2500);
+    setTimeout(async () => {
+      let r; try { r = { boot, queuedBefore: (await player.api.getQueue()).queued.map((x) => x.name), test: await player.devQueueTest() }; } catch (e) { r = { error: String(e && e.stack || e) }; }
+      try { await fetch("http://127.0.0.1:47800/report?stage=queue", { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(r) }); } catch {}
+    }, 12000);
+    setTimeout(devReport, 75000); devAudioReport(); devLayoutWatch(); }
 })();
 
 let updateNoticeShown = false;

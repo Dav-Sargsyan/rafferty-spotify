@@ -9,9 +9,12 @@
 // Управление: http://127.0.0.1:47801 только со страницы Spotify (проверяется Origin).
 //   GET /status        состояние
 //   GET /boost?v=200   усиление в процентах (100–400)
-// При 100% модуль не трогает звук и почти не работает: ждёт команды.
+//   GET /eq, /hp, /level   эквалайзер, коррекция наушников, ровная громкость
+//   GET /events        ждёт события: клавиша из игры, сменились наушники
+//   GET /overlay/…, POST /overlay/song   текст песни поверх окон (Overlay.cs)
+// Пока звук не нужно менять, модуль его не трогает и почти не работает: ждёт команды.
 //
-// Сборка: csc /target:winexe /optimize /out:rafferty-audio.exe RaffertyAudio.cs (см. build.mjs)
+// Сборка: csc /target:winexe /optimize /out:rafferty-audio.exe RaffertyAudio.cs Overlay.cs (см. build.mjs)
 
 using System;
 using System.Collections.Generic;
@@ -181,8 +184,38 @@ namespace RaffertyAudio
         public static extern IntPtr AvSetMmThreadCharacteristics(string taskName, ref uint taskIndex);
     }
 
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint n);
+        [PreserveSig] int GetAt(uint i, IntPtr key);
+        [PreserveSig] int GetValue(ref PropKey key, IntPtr value);
+    }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PropKey { public Guid Id; public int Pid; }
+
     static class Audio
     {
+        [DllImport("ole32.dll")] static extern int PropVariantClear(IntPtr p);
+
+        // Имя, как в списке звуковых устройств Windows
+        public static string NameOf(IMMDevice dev)
+        {
+            IntPtr sp = IntPtr.Zero, v = Marshal.AllocHGlobal(24);
+            try
+            {
+                for (int i = 0; i < 24; i += 4) Marshal.WriteInt32(v, i, 0);
+                if (dev.OpenPropertyStore(0, out sp) < 0) return "";
+                var store = (IPropertyStore)Marshal.GetObjectForIUnknown(sp);
+                var key = new PropKey { Id = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), Pid = 14 };
+                if (store.GetValue(ref key, v) < 0 || Marshal.ReadInt16(v) != 31) return "";
+                string s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(v, 8)) ?? "";
+                PropVariantClear(v);
+                return s;
+            }
+            catch { return ""; }
+            finally { if (sp != IntPtr.Zero) Marshal.Release(sp); Marshal.FreeHGlobal(v); }
+        }
+
         public static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
         public static readonly Guid IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
         public static readonly Guid IID_IAudioRenderClient = new Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2");
@@ -559,6 +592,15 @@ namespace RaffertyAudio
                 (A + 1) + (A - 1) * c + sa, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sa);
         }
 
+        public void Shelf(double rate, double f, double q, double db, bool high)
+        {
+            Bypass = Math.Abs(db) < 0.05;
+            if (Bypass) return;
+            double A = Math.Pow(10, db / 40), w = 2 * Math.PI * f / rate, c = Math.Cos(w), sa = 2 * Math.Sqrt(A) * Math.Sin(w) / (2 * q), k = high ? -1 : 1;
+            Set(A * ((A + 1) - k * (A - 1) * c + sa), k * 2 * A * ((A - 1) - k * (A + 1) * c), A * ((A + 1) - k * (A - 1) * c - sa),
+                (A + 1) + k * (A - 1) * c + sa, k * -2 * ((A - 1) + k * (A + 1) * c), (A + 1) + k * (A - 1) * c - sa);
+        }
+
         void Set(double nb0, double nb1, double nb2, double na0, double na1, double na2)
         {
             b0 = nb0 / na0; b1 = nb1 / na0; b2 = nb2 / na0; a1 = na1 / na0; a2 = na2 / na0;
@@ -665,6 +707,164 @@ namespace RaffertyAudio
                 }
                 if (rev) reverb.Run(ref l, ref r, mix);
                 b[2 * i] = l; b[2 * i + 1] = r;
+            }
+        }
+    }
+
+    // ---------- Коррекция под наушники ----------
+    // Фильтры из открытой базы AutoEq (MIT): тип, частота, подъём, добротность. Для каждого
+    // устройства вывода хранится своя коррекция: наушники поменяли — она поменялась сама.
+    sealed class HpProfile
+    {
+        public string Name = ""; public float Preamp;
+        public readonly List<double[]> Filters = new List<double[]>();   // { тип 0 PK / 1 LSC / 2 HSC, Гц, дБ, Q }
+        string raw = "";
+
+        public static HpProfile Parse(string name, string preamp, string filters)
+        {
+            var ic = System.Globalization.CultureInfo.InvariantCulture; var fl = System.Globalization.NumberStyles.Float;
+            var h = new HpProfile { Name = name.Replace('|', ' ').Replace('\n', ' ').Replace('\r', ' ') }; double v;
+            if (double.TryParse(preamp, fl, ic, out v) && !double.IsNaN(v)) h.Preamp = (float)Math.Max(-30, Math.Min(0, v));
+            foreach (string one in filters.Split(';'))
+            {
+                string[] p = one.Split(','); double f, g, q;
+                if (p.Length != 4 || h.Filters.Count >= 20) continue;
+                int type = p[0] == "PK" ? 0 : p[0] == "LSC" ? 1 : p[0] == "HSC" ? 2 : -1;
+                if (type < 0 || !double.TryParse(p[1], fl, ic, out f) || !double.TryParse(p[2], fl, ic, out g) || !double.TryParse(p[3], fl, ic, out q)) continue;
+                if (!(f >= 10 && f <= 22000) || !(Math.Abs(g) <= 24) || !(q >= 0.1 && q <= 20)) continue;
+                h.Filters.Add(new[] { type, f, g, q });
+                h.raw += (h.raw.Length > 0 ? ";" : "") + string.Format(ic, "{0},{1:0.#},{2:0.##},{3:0.###}", p[0], f, g, q);
+            }
+            return h.Filters.Count > 0 ? h : null;
+        }
+        public string Save(string dev) { return dev + "|" + Name + "|" + Preamp.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "|" + raw; }
+    }
+
+    static class Phones
+    {
+        static readonly string FileName = Path.Combine(Program.Home, "audio-hp.txt");
+        static readonly object Sync = new object();
+        static readonly Dictionary<string, HpProfile> all = new Dictionary<string, HpProfile>();
+        public static volatile HpProfile Current;          // для устройства, на котором сейчас звук
+        public static volatile string DevId = "", DevName = "";
+
+        public static void Load()
+        {
+            foreach (string line in Program.ReadText(FileName).Split('\n'))
+            {
+                string[] p = line.Trim().Split('|');
+                if (p.Length == 4) { var h = HpProfile.Parse(p[1], p[2], p[3]); if (h != null) all[p[0]] = h; }
+            }
+            Refresh();
+        }
+        public static void Set(string dev, HpProfile h)
+        {
+            lock (Sync)
+            {
+                if (h == null) all.Remove(dev); else all[dev] = h;
+                var sb = new StringBuilder(); foreach (var kv in all) sb.Append(kv.Value.Save(kv.Key)).Append('\n');
+                try { File.WriteAllText(FileName, sb.ToString()); } catch { }
+            }
+            Pick();
+        }
+        static void Pick() { HpProfile h; lock (Sync) Current = all.TryGetValue(DevId, out h) ? h : null; }
+
+        // true — звук ушёл на другое устройство
+        public static bool Refresh()
+        {
+            try
+            {
+                var d = Audio.DefaultRender(); string id; d.GetId(out id);
+                if (id == null || id == DevId) return false;
+                DevName = Audio.NameOf(d); DevId = id; Pick();
+                return true;
+            }
+            catch { return false; }
+        }
+        public static bool Any { get { lock (Sync) return all.Count > 0; } }
+    }
+
+    sealed class HpChain
+    {
+        readonly int rate; readonly Biquad[] f = new Biquad[20]; HpProfile cur; int n; float pre = 1f;
+        public HpChain(int rate) { this.rate = rate; for (int i = 0; i < 20; i++) f[i] = new Biquad(); }
+
+        public void Process(float[] b, int frames, HpProfile h)
+        {
+            if (!ReferenceEquals(h, cur))
+            {
+                cur = h; n = h == null ? 0 : h.Filters.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    double[] x = h.Filters[i]; double hz = Math.Min(x[1], rate * 0.45);
+                    f[i] = new Biquad();
+                    if (x[0] == 0) f[i].Peak(rate, hz, x[3], x[2]); else f[i].Shelf(rate, hz, x[3], x[2], x[0] == 2);
+                }
+                pre = h == null ? 1f : (float)Math.Pow(10, h.Preamp / 20);
+            }
+            if (cur == null) return;
+            for (int i = 0; i < frames; i++)
+            {
+                float l = b[2 * i] * pre + 1e-18f, r = b[2 * i + 1] * pre + 1e-18f;
+                for (int k = 0; k < n; k++) f[k].Run(ref l, ref r);
+                b[2 * i] = l; b[2 * i + 1] = r;
+            }
+        }
+    }
+
+    // ---------- Ровная громкость ----------
+    // Gain — поправка для песни целиком, её считает страница по громкости записи из Spotify.
+    // Ночной режим сжимает разницу между тихим и громким внутри песни. Порог у него не в децибелах,
+    // а относительно среднего уровня самой песни, поэтому ползунок громкости его не сбивает.
+    sealed class LevelSettings { public bool On; public float Gain; public int Night; }
+
+    sealed class LevelChain
+    {
+        readonly int rate; float gain = 1f, comp = 1f, target = 1f; double slow = -1, fast; int learn, tick;
+        readonly double aSlow, aLearn, aUp, aDown; readonly float glide, cUp, cDown;
+        public static int Relearn;   // страница двигала громкость: средний уровень измеряем заново
+
+        public LevelChain(int rate)
+        {
+            this.rate = rate; learn = rate;
+            aSlow = 1 - Math.Exp(-1.0 / (9.0 * rate)); aLearn = 1 - Math.Exp(-1.0 / (0.25 * rate));
+            aUp = 1 - Math.Exp(-1.0 / (0.008 * rate)); aDown = 1 - Math.Exp(-1.0 / (0.12 * rate));
+            glide = 1f - (float)Math.Exp(-1.0 / (0.25 * rate)); cDown = 1f - (float)Math.Exp(-1.0 / (0.012 * rate)); cUp = 1f - (float)Math.Exp(-1.0 / (0.35 * rate));
+        }
+
+        public void Process(float[] b, int frames, LevelSettings s)
+        {
+            bool night = s.On && s.Night > 0;
+            float want = s.On ? (float)Math.Pow(10, s.Gain / 20) : 1f;
+            if (!night && comp == 1f && Math.Abs(gain - want) < 1e-4f && Math.Abs(want - 1f) < 1e-4f) { gain = want; return; }
+            if (Interlocked.Exchange(ref Relearn, 0) == 1) learn = rate;
+            double ratio = s.Night >= 2 ? 0.78 : 0.55, lift = s.Night >= 2 ? 0.5 : 0.3, liftMax = s.Night >= 2 ? 9 : 5;
+            for (int i = 0; i < frames; i++)
+            {
+                float l = b[2 * i], r = b[2 * i + 1];
+                if (night)
+                {
+                    double e = (l * l + r * r) * 0.5;
+                    if (slow < 0) slow = fast = e;
+                    fast += (e - fast) * (e > fast ? aUp : aDown);
+                    if (fast > 1e-7) { slow += (e - slow) * (learn > 0 ? aLearn : aSlow); if (learn > 0) learn--; }   // тишина между песнями средний уровень не портит
+                    if ((++tick & 31) == 0)
+                    {
+                        if (fast <= 1e-7 || slow <= 1e-9) target = 1f;
+                        else
+                        {
+                            double over = 10 * Math.Log10(fast / slow);
+                            double db = over > 1 ? -(over - 1) * ratio : over < -3 ? Math.Min(liftMax, (-over - 3) * lift) : 0;
+                            target = (float)Math.Pow(10, db / 20);
+                        }
+                    }
+                }
+                else target = 1f;
+                comp += (target - comp) * (target < comp ? cDown : cUp);
+                if (!night && Math.Abs(comp - 1f) < 1e-4f) comp = 1f;
+                gain += (want - gain) * glide;
+                float k = gain * comp;
+                b[2 * i] = l * k; b[2 * i + 1] = r * k;
             }
         }
     }
@@ -792,13 +992,26 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "8";
+        public const string Version = "9";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
         static readonly string EqFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify", "audio-eq.txt");
-        // Звук идёт через модуль, только когда он что-то меняет: усиление выше 100% или включён эквалайзер
-        static bool Need() { return targetPct > 100 || eq.Active; }
+        static volatile LevelSettings level = new LevelSettings();
+        static readonly string LevelFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rafferty-spotify", "audio-level.txt");
+        // Звук идёт через модуль, только когда он что-то меняет
+        static bool Need() { return targetPct > 100 || eq.Active || level.On || Phones.Current != null; }
+
+        // Сменились наушники или колонки: у каждого устройства своя коррекция. Следим, только если есть для кого.
+        static void WatchDevice()
+        {
+            while (true)
+            {
+                Thread.Sleep(1500);
+                if (!Phones.Any && !Signals.Listening) continue;
+                if (Phones.Refresh()) { Wake.Set(); Signals.Push("device"); }
+            }
+        }
         static volatile bool active;
         static volatile string lastError = "";
         static readonly AutoResetEvent Wake = new AutoResetEvent(false);
@@ -847,6 +1060,9 @@ namespace RaffertyAudio
             int saved;
             if (Spotify.Root() != null && int.TryParse(ReadText(BoostFile), out saved) && saved > 100 && saved <= 400) targetPct = saved;
             try { if (File.Exists(EqFile)) eq = EqSettings.Parse(File.ReadAllText(EqFile)); } catch { }
+            level = ParseLevel(Args(ReadText(LevelFile)), new LevelSettings());
+            Phones.Load();
+            new Thread(WatchDevice) { IsBackground = true, Name = "device" }.Start();
 
             var t = new Thread(AudioLoop) { IsBackground = true, Name = "audio" };
             t.Start();
@@ -964,6 +1180,8 @@ namespace RaffertyAudio
 
                 var dsp = new Dsp(rate, targetPct / 100f);
                 var chain = new EqChain(rate);
+                var hp = new HpChain(rate);
+                var lvl = new LevelChain(rate);
                 uint cushion = (uint)(rate * 15 / 1000);    // запас 15 мс от щелчков
                 uint maxPad = (uint)(rate * 80 / 1000);     // больше 80 мс задержки не копим
                 float[] buf = new float[rate];
@@ -1027,9 +1245,11 @@ namespace RaffertyAudio
                             }
                         }
 
-                        // Сначала возвращаем громкость (comp), потом эквалайзер, потом усиление с ограничителем
+                        // Возвращаем громкость (comp), правим наушники, эквалайзер, ровняем громкость, усиливаем с ограничителем
                         if (comp != 1f) for (int i = 0; i < n * 2; i++) buf[i] *= comp;
+                        hp.Process(buf, n, Phones.Current);
                         chain.Process(buf, n, eq);
+                        lvl.Process(buf, n, level);
                         dsp.Process(buf, n, 1f, targetPct / 100f);
 
                         uint pad; Audio.Check(render.GetCurrentPadding(out pad), "вывод: очередь");
@@ -1101,15 +1321,20 @@ namespace RaffertyAudio
                 {
                     c.ReceiveTimeout = 2000; c.SendTimeout = 2000;
                     var s = c.GetStream();
-                    var req = new StringBuilder();
-                    var b = new byte[2048];
-                    while (req.Length < 8192 && req.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal) < 0)
+                    var raw = new MemoryStream();
+                    var b = new byte[8192];
+                    int headEnd = -1;
+                    while (raw.Length < 32768 && headEnd < 0)
                     {
                         int n = s.Read(b, 0, b.Length);
                         if (n <= 0) break;
-                        req.Append(Encoding.ASCII.GetString(b, 0, n));
+                        raw.Write(b, 0, n);
+                        byte[] got = raw.GetBuffer();
+                        for (int i = Math.Max(0, (int)raw.Length - n - 3); i + 3 < raw.Length; i++)
+                            if (got[i] == 13 && got[i + 1] == 10 && got[i + 2] == 13 && got[i + 3] == 10) { headEnd = i; break; }
                     }
-                    string text = req.ToString();
+                    if (headEnd < 0) return;
+                    string text = Encoding.ASCII.GetString(raw.GetBuffer(), 0, headEnd);
                     string[] lines = text.Split(new[] { "\r\n" }, StringSplitOptions.None);
                     string[] first = lines[0].Split(' ');
                     if (first.Length < 2) return;
@@ -1120,7 +1345,17 @@ namespace RaffertyAudio
                     if (origin != AllowedOrigin) { Reply(s, "403 Forbidden", "{\"ok\":false}", null); return; }
                     if (method == "OPTIONS") { Reply(s, "204 No Content", null, origin); return; }
 
-                    string path = target, query = "";
+                    string body = "";
+                    if (method == "POST")
+                    {
+                        int len = 0;
+                        foreach (var line in lines) if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line.Substring(15).Trim(), out len);
+                        if (len < 0 || len > (target == "/backup" || target.StartsWith("/picture") ? 24 : 1) * 512 * 1024) { Reply(s, "413 Payload Too Large", "{\"ok\":false}", origin); return; }
+                        while (raw.Length < headEnd + 4 + len) { int n = s.Read(b, 0, b.Length); if (n <= 0) return; raw.Write(b, 0, n); }
+                        body = Encoding.UTF8.GetString(raw.GetBuffer(), headEnd + 4, len);
+                    }
+
+                    string path = target, query = "", extra = "";
                     int q = target.IndexOf('?');
                     if (q >= 0) { path = target.Substring(0, q); query = target.Substring(q + 1); }
 
@@ -1148,6 +1383,78 @@ namespace RaffertyAudio
                         if (Need() != was) Wake.Set();
                         if (Need() && !active) Thread.Sleep(250);
                     }
+                    else if (path == "/level")
+                    {
+                        var a = Args(query); string v;
+                        bool was = Need();
+                        level = ParseLevel(a, level);
+                        if (a.TryGetValue("relearn", out v)) Interlocked.Exchange(ref LevelChain.Relearn, 1);
+                        var ic = System.Globalization.CultureInfo.InvariantCulture;
+                        try { File.WriteAllText(LevelFile, "on=" + (level.On ? 1 : 0) + "&gain=" + level.Gain.ToString("0.##", ic) + "&night=" + level.Night); } catch { }
+                        if (Need() != was) Wake.Set();
+                    }
+                    else if (path == "/hp")
+                    {
+                        // dev — устройство, name, p — предусиление, f — фильтры (пусто — убрать коррекцию)
+                        var a = Args(query); string dev, name, pre, f;
+                        a.TryGetValue("dev", out dev); a.TryGetValue("name", out name); a.TryGetValue("p", out pre); a.TryGetValue("f", out f);
+                        if (!string.IsNullOrEmpty(dev) && dev.Length < 200 && dev.IndexOf('|') < 0 && dev.IndexOf('\n') < 0)
+                        {
+                            bool was = Need();
+                            Phones.Refresh();
+                            Phones.Set(dev, string.IsNullOrEmpty(f) ? null : HpProfile.Parse(name ?? "", pre ?? "0", f));
+                            if (Need() != was) Wake.Set();
+                        }
+                    }
+                    else if (path == "/events")
+                    {
+                        long after = -1; string v;
+                        if (Args(query).TryGetValue("after", out v)) long.TryParse(v, out after);
+                        Reply(s, "200 OK", Signals.Wait(after, 25000), origin);
+                        return;
+                    }
+                    else if (path == "/backup")
+                    {
+                        // Копия плейлистов рядом с настройками: переживёт переустановку Spotify
+                        string file = Path.Combine(Home, "playlists-backup.json");
+                        if (method == "POST")
+                        {
+                            if (body.Length < 2 || body[0] != '{') { Reply(s, "400 Bad Request", "{\"ok\":false}", origin); return; }
+                            string tmp = file + ".tmp";
+                            File.WriteAllText(tmp, body, new UTF8Encoding(false));
+                            if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+                            Reply(s, "200 OK", "{\"ok\":true}", origin);
+                        }
+                        else { string saved = ReadText(file); Reply(s, "200 OK", saved.Length > 0 ? saved : "{}", origin); }
+                        return;
+                    }
+                    else if (path == "/picture" && method == "POST")
+                    {
+                        // Картинка из Rafferty («Итоги года») в «Изображения\Rafferty». Только PNG и только туда.
+                        string name; Args(query).TryGetValue("name", out name);
+                        byte[] png = null;
+                        try { png = Convert.FromBase64String(body); } catch { }
+                        if (png == null || png.Length < 100 || png[0] != 0x89 || png[1] != 0x50 || png[2] != 0x4E || png[3] != 0x47) { Reply(s, "400 Bad Request", "{\"ok\":false}", origin); return; }
+                        var safe = new StringBuilder(); foreach (char sym in name ?? "") if (safe.Length < 40 && (char.IsLetterOrDigit(sym) || sym == '-')) safe.Append(sym);
+                        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Rafferty");
+                        Directory.CreateDirectory(dir);
+                        string file = Path.Combine(dir, (safe.Length > 0 ? safe.ToString() : "rafferty") + ".png");
+                        File.WriteAllBytes(file, png);
+                        extra = ",\"path\":\"" + Json(file) + "\"";
+                    }
+                    else if (path == "/keys") { string v; Args(query).TryGetValue("set", out v); extra = ",\"busy\":\"" + Json(Stage.SetKeys(v ?? "")) + "\""; }
+                    else if (path == "/flash") { string v; if (Args(query).TryGetValue("t", out v)) Stage.Flash(v); }
+                    else if (path == "/overlay/set") Stage.SetStyle(Args(query));
+                    else if (path == "/overlay/move") Stage.Move(query.Contains("on=1"));
+                    else if (path == "/overlay/reset") Stage.ResetPos();
+                    else if (path == "/overlay/song") { string v; Args(query).TryGetValue("title", out v); Stage.SetSong(v ?? "", body); }
+                    else if (path == "/overlay/sync")
+                    {
+                        var a = Args(query); string v; int pos = 0; double rate = 1;
+                        if (a.TryGetValue("pos", out v)) int.TryParse(v, out pos);
+                        if (a.TryGetValue("rate", out v) && (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rate) || !(rate >= 0.25 && rate <= 4))) rate = 1;
+                        Stage.Sync2(pos, a.TryGetValue("play", out v) && v == "1", rate);
+                    }
                     else if (path == "/fetch")
                     {
                         // Перенос плейлистов: страница Spotify не может читать чужие сайты (CORS),
@@ -1171,16 +1478,36 @@ namespace RaffertyAudio
                     else if (path == "/autoupdate") Updater.SetEnabled(query.Contains("on=1"));
                     else if (path != "/status") { Reply(s, "404 Not Found", "{\"ok\":false}", origin); return; }
 
+                    Phones.Refresh();
                     string installed = ReadText(Path.Combine(Home, "dist", "version.txt"));
                     string json = "{\"ok\":true,\"version\":\"" + Version + "\",\"installed\":\"" + Json(installed) + "\",\"pct\":" + targetPct + ",\"active\":" + (active ? "true" : "false") +
                                   ",\"error\":\"" + Json(lastError) + "\"" +
                                   ",\"eq\":\"" + eq.ToQuery() + "\",\"eqActive\":" + (eq.Active ? "true" : "false") +
+                                  ",\"device\":{\"id\":\"" + Json(Phones.DevId) + "\",\"name\":\"" + Json(Phones.DevName) + "\"},\"hp\":\"" + Json(Phones.Current == null ? "" : Phones.Current.Name) + "\"" +
+                                  ",\"level\":{\"on\":" + (level.On ? "true" : "false") + ",\"gain\":" + level.Gain.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ",\"night\":" + level.Night + "}" +
+                                  ",\"overlay\":" + (Stage.OverlayOn ? "true" : "false") + ",\"moving\":" + (Stage.Moving ? "true" : "false") + extra +
                                   ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
                                   ",\"updateLog\":\"" + Json(LastLine(Path.Combine(Home, "update.log"))) + "\"}";
                     Reply(s, "200 OK", json, origin);
                 }
                 catch (Exception e) { Log("запрос: " + e.Message); }
             }
+        }
+
+        static Dictionary<string, string> Args(string query)
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var kv in query.Split('&')) { int i = kv.IndexOf('='); if (i > 0) try { d[kv.Substring(0, i)] = Uri.UnescapeDataString(kv.Substring(i + 1)); } catch { } }
+            return d;
+        }
+
+        static LevelSettings ParseLevel(Dictionary<string, string> a, LevelSettings old)
+        {
+            var l = new LevelSettings { On = old.On, Gain = old.Gain, Night = old.Night }; string v; float f; int n;
+            if (a.TryGetValue("on", out v)) l.On = v == "1";
+            if (a.TryGetValue("gain", out v) && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f) && !float.IsNaN(f)) l.Gain = Math.Max(-15f, Math.Min(12f, f));
+            if (a.TryGetValue("night", out v) && int.TryParse(v, out n)) l.Night = Math.Max(0, Math.Min(2, n));
+            return l;
         }
 
         static string Fetch(Uri u)
@@ -1213,7 +1540,7 @@ namespace RaffertyAudio
             catch (Exception e) { return "{\"ok\":false,\"error\":\"" + Json(e.Message) + "\"}"; }
         }
 
-        static string Json(string v)
+        public static string Json(string v)
         {
             var sb = new StringBuilder();
             foreach (char ch in v ?? "")
@@ -1243,7 +1570,7 @@ namespace RaffertyAudio
             if (origin != null)
             {
                 sb.Append("Access-Control-Allow-Origin: ").Append(origin).Append("\r\n");
-                sb.Append("Access-Control-Allow-Methods: GET\r\n");
+                sb.Append("Access-Control-Allow-Methods: GET, POST\r\n");
                 sb.Append("Access-Control-Allow-Private-Network: true\r\n");
                 sb.Append("Vary: Origin\r\n");
             }

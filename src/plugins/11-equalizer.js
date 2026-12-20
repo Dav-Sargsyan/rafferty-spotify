@@ -22,7 +22,7 @@ plugins.define({
   category: "sound",
   icon: "volume",
   tags: ["эквалайзер", "eq", "бас", "8d", "реверб"],
-  description: "Десять полос, готовые пресеты, усиление баса, реверберация и 8D-звук.",
+  description: "Десять полос, готовые пресеты, усиление баса, реверберация и 8D-звук. Для колонок и наушников настройки могут быть разными.",
   settings: [],
 
   start(ctx) {
@@ -48,7 +48,23 @@ plugins.define({
         paintStatus();
       }, 60);
     };
-    const patch = (p) => { for (const k in p) ctx.set(k, p[k]); send(); };
+    const KEYS = ["on", "bands", "bass", "rev", "d8", "d8s", "preset"];
+    const patch = (p) => { for (const k in p) ctx.set(k, p[k]); keep(); send(); };
+
+    // У колонок и наушников свои настройки: сменилось устройство — вернули то, что было на нём.
+    // На новом устройстве начинаем с того, что играет сейчас.
+    let dev = null;
+    const keep = () => { if (dev && dev.id && ctx.get("byDevice") !== false) { const v = val(); ctx.set("devices", { ...(ctx.get("devices") || {}), [dev.id]: Object.fromEntries(KEYS.map((k) => [k, v[k]])) }); } };
+    const follow = async () => {
+      const j = await link.quiet("/status");
+      if (!j || !j.device || !j.device.id || (dev && dev.id === j.device.id)) return;
+      dev = j.device;
+      const own = ctx.get("byDevice") !== false && (ctx.get("devices") || {})[dev.id];
+      if (own) { for (const k of KEYS) if (k in own) ctx.set(k, own[k]); send(); } else keep();
+      if (panelEl && panelEl.isConnected) panelEl.replaceWith(this.panel());
+    };
+    let panelEl = null;
+    ctx.onStop(link.listen((e) => { if (e === "online") send(); if (e === "online" || e === "device") follow(); }));
 
     // Модуль помнит настройки сам, но после обновления Rafferty сверяемся
     send();
@@ -86,7 +102,7 @@ plugins.define({
 
     this.panel = () => {
       const v = val();
-      const root = h("div", { class: "raf-eq" + (v.on ? "" : " is-off") });
+      const root = (panelEl = h("div", { class: "raf-eq" + (v.on ? "" : " is-off") }));
       statusEl = h("div", { class: "raf-eq-status" });
       const presetBtns = EQ_PRESETS.map(([name, bands]) => {
         const b = ui.button(name, () => { patch({ bands: bands.slice(), preset: name, on: true }); rerender(); });
@@ -115,7 +131,7 @@ plugins.define({
       });
       const row = (label, hint, control) => h("div", { class: "raf-setting" },
         h("div", { class: "raf-setting-text" }, h("div", { class: "raf-setting-label" }, label), hint ? h("div", { class: "raf-setting-hint" }, hint) : null), control);
-      const rerender = () => root.replaceWith(this.panel());
+      const rerender = () => { if (root.isConnected) root.replaceWith(this.panel()); };
 
       root.append(
         h("div", { class: "raf-eq-top" },
@@ -129,6 +145,8 @@ plugins.define({
           row("Реверберация", "Звук как в зале", ui.slider({ min: 0, max: 100, step: 5, value: Math.round(v.rev * 100), format: (x) => (x ? x + "%" : "выкл"), onInput: (x) => patch({ rev: x / 100, on: true }) })),
           row("8D-звук", "Звук медленно ходит вокруг головы. Слушать в наушниках", ui.toggle(v.d8, (d8) => patch({ d8, on: true }), "8D")),
           row("Скорость 8D", null, ui.slider({ min: 2, max: 30, step: 1, value: Math.round(v.d8s * 100), format: (x) => (x / 100).toFixed(2) + " Гц", onInput: (x) => patch({ d8s: x / 100 }) }))),
+        h("div", { class: "raf-eq-fx" }, row("Свои настройки для каждого устройства", dev && dev.name ? `Сейчас: ${dev.name}` : "Колонки и наушники запоминаются отдельно", ui.toggle(ctx.get("byDevice") !== false, (on) => { ctx.set("byDevice", on); keep(); }, "Свои настройки для каждого устройства")),
+          row("Звук под наушники", "Выправить звук по замерам вашей модели", ui.button("Выбрать модель", () => { selectedPlugin = "headphones"; hub.tab = "market"; hub.render(); }))),
         h("div", { class: "raf-row" }, ui.button("Сбросить всё", () => { patch({ bands: EQ_PRESETS[0][1].slice(), preset: "Ровно", bass: 0, rev: 0, d8: false }); rerender(); })));
       paintStatus();
       return root;

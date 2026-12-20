@@ -45,11 +45,12 @@ if (process.platform === "win32") {
   if (existsSync(csc)) {
     mkdirSync(join(root, "bin"), { recursive: true });
     try {
-      execFileSync(csc, ["/nologo", "/target:winexe", "/optimize", "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", "/win32icon:" + join(root, "tools", "setup", "rafferty.ico"), "/out:" + join(root, "bin", "rafferty-audio.exe"), join(root, "tools", "audio", "RaffertyAudio.cs")], { stdio: "inherit" });
+      execFileSync(csc, ["/nologo", "/target:winexe", "/optimize", "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/win32icon:" + join(root, "tools", "setup", "rafferty.ico"), "/out:" + join(root, "bin", "rafferty-audio.exe"), join(root, "tools", "audio", "RaffertyAudio.cs"), join(root, "tools", "audio", "Overlay.cs")], { stdio: "inherit" });
       console.log("bin/rafferty-audio.exe  собран");
     } catch (e) {
-      // Модуль запущен и держит файл: остаётся прежняя сборка
-      console.log("bin/rafferty-audio.exe  не пересобран (файл занят?)");
+      // csc вернул ошибку (она напечатана выше): в релиз старую сборку молча не кладём
+      if (process.argv.includes("--release")) throw e;
+      console.log("bin/rafferty-audio.exe  НЕ СОБРАН, остался прежний");
     }
   } else console.log("csc.exe не найден: аудиомодуль не собран");
 }

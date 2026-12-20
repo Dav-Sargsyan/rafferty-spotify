@@ -4,7 +4,8 @@
 //   - статистика Rafferty: что вы слушаете, со свежим весом (неделя важнее месяца);
 //   - «набирающие» исполнители: слушаете чаще, чем раньше;
 //   - отзывы волны: быстрые пропуски, дослушивания и лайки;
-//   - звучание: средние темп, энергия, танцевальность, настроение ваших треков.
+//   - звучание: средние темп, энергия, танцевальность, настроение ваших треков;
+//   - время суток: утром и ночью слушают разное, поэтому звучание считаем и для текущих часов.
 // Порция из 10 треков = знакомое (ваши частые и любимые) + новое (радио Spotify по вашим трекам
 // и исполнителям, тематические плейлисты), новое сортируется по близости к вашему звучанию.
 // Доля знакомого настраивается и сама подстраивается: пропускаете новое — знакомого больше.
@@ -26,13 +27,19 @@ const WAVE_VIBES = {
   love: { label: "Про любовь", fit: (f) => f.valence >= 0.25 && f.valence <= 0.75 && f.energy <= 0.68 ? 0.7 + f.acousticness * 0.3 : 0, q: ["песни о любви", "love songs"] },
   dark: { label: "Мрачное", fit: (f) => f.valence <= 0.32 && f.energy >= 0.4 ? 1 - f.valence : 0, q: ["мрачный рэп", "dark trap"] },
   workout: { label: "Тренировка", fit: (f) => f.energy >= 0.7 && f.tempo >= 105 ? f.energy : 0, q: ["рэп для тренировки", "workout"] },
+  run: { label: "Бег", q: ["музыка для бега", "running 160 bpm"] },
   party: { label: "Вечеринка", fit: (f) => f.danceability >= 0.66 && f.energy >= 0.6 ? f.danceability : 0, q: ["вечеринка хиты", "party hits"] },
   focus: { label: "Фокус", fit: (f) => f.energy <= 0.55 && f.speechiness <= 0.15 ? 1 - f.speechiness : 0, q: ["музыка для учёбы", "deep focus"] },
   night: { label: "Ночь", fit: (f) => f.energy <= 0.5 ? 1 - f.energy : 0, q: ["ночной вайб", "late night vibes"] },
   drive: { label: "В дороге", fit: (f) => f.energy >= 0.5 && f.energy <= 0.88 && f.tempo >= 95 ? 0.6 + f.valence * 0.4 : 0, q: ["музыка в машину", "road trip"] },
 };
+// Бег: темп песни совпадает с шагом, в том числе вдвое медленнее или быстрее его
+const runFit = (f, steps, wide = 0.045) => {
+  const d = Math.min(...[1, 2, 0.5].map((k) => Math.abs(f.tempo * k - steps) / steps));
+  return d <= wide && f.energy >= 0.45 ? (1 - d * 6) * (0.45 + f.energy * 0.55) : 0;
+};
 const WAVE_MOODS = ["any", "energy", "happy", "calm", "sad", "love", "dark"];
-const WAVE_ACTS = ["workout", "party", "focus", "night", "drive"];
+const WAVE_ACTS = ["run", "workout", "party", "focus", "night", "drive"];
 const WAVE_GENRES = [
   ["any", "Любой", null],
   ["rap", "Рэп", ["русский рэп", "rap"]],
@@ -55,7 +62,6 @@ plugins.define({
 
   start(ctx) {
     const SP = "https://spclient.wg.spotify.com";
-    const idOf = (uri) => String(uri || "").split(":").pop();
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const DAY = 864e5;
 
@@ -65,6 +71,8 @@ plugins.define({
       genre: ctx.get("genre") || "any",
       fam: ctx.get("fam") ?? 65,                 // доля знакомого, %
       playlist: ctx.get("playlist") || null,     // { uri, name }
+      steps: ctx.get("steps") || 165,            // бег: шагов в минуту
+      hours: ctx.get("hours") ?? true,           // учитывать время суток
     });
 
     // ---------- Треки из разных источников → один вид ----------
@@ -187,14 +195,24 @@ plugins.define({
       const metaTrack = (u) => { const m = meta[u]; if (m) return T(u, m.n, m.au ? [{ uri: m.au, name: m.an }] : []); return lk.find((t) => t.uri === u) || null; };
       // Звучание: среднее по вашим топ-трекам
       const sample = topTracks.slice(0, 80).map(metaTrack).filter(Boolean).concat(lk.slice(0, 40));
-      await loadFeatures(sample, 120);
+      // Что вы слушаете в это время суток (два часа в обе стороны, за последние два месяца)
+      const hour = new Date().getHours(), nowUris = new Map();
+      for (const p of plays) {
+        if (now - p.t > 60 * DAY) continue;
+        const d = Math.abs(new Date(p.t).getHours() - hour);
+        if (Math.min(d, 24 - d) <= 2) nowUris.set(p.u, (nowUris.get(p.u) || 0) + 1);
+      }
+      const hourTracks = [...nowUris].sort((a, b) => b[1] - a[1]).slice(0, 50).map(([u]) => metaTrack(u)).filter(Boolean);
+      await loadFeatures(sample.concat(hourTracks), 150);
+      const hourVecs = hourTracks.map((t) => featOf(t.uri)).filter(Boolean).map(vec);
+      const hourTaste = hourVecs.length >= 8 ? hourVecs[0].map((_, i) => hourVecs.reduce((s, v) => s + v[i], 0) / hourVecs.length) : null;
       const sampleVecs = sample.map((t) => featOf(t.uri)).filter(Boolean).map((ff) => ({ f: ff, v: vec(ff) }));
       const vs = sampleVecs.map((x) => x.v);
       const taste = vs.length ? vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0) / vs.length) : null;
       // Язык библиотеки: чтобы тематические плейлисты искать по-русски или по-английски
       const names = sample.map((t) => t.name + " " + t.artists.map((a) => a.name).join(" ")).join(" ");
       const cyr = (names.match(/[а-яё]/gi) || []).length, lat = (names.match(/[a-z]/gi) || []).length;
-      profile = { tScore, aScore, aName, rising, topTracks, topArtists, metaTrack, taste, sampleVecs, ru: cyr * 3 >= lat, liked: new Set(lk.map((t) => t.uri)) };
+      profile = { tScore, aScore, aName, rising, topTracks, topArtists, metaTrack, taste, hourTaste, nowUris, sampleVecs, ru: cyr * 3 >= lat, liked: new Set(lk.map((t) => t.uri)) };
       profileAt = Date.now();
       return profile;
     };
@@ -207,7 +225,7 @@ plugins.define({
     };
 
     // ---------- Состояние ----------
-    const w = { on: false, busy: false, queued: new Map(), played: new Set(), cur: null, curStart: 0, count: 0, label: "", run: 0, ctx: null };
+    const w = { on: false, busy: false, queued: new Map(), played: new Set(), nope: new Set(), seeds: new Set(), cur: null, curStart: 0, count: 0, label: "", run: 0 };
     const listeners = new Set();
     const notify = () => listeners.forEach((f) => { try { f(); } catch {} });
 
@@ -259,27 +277,29 @@ plugins.define({
     const sessionSkips = new Map();   // исполнитель → сколько раз пропустили в этот раз
 
     const nextBatch = async (n = 10) => {
-      const c = cfg(), P = await buildProfile(), vibe = WAVE_VIBES[c.vibe], genre = WAVE_GENRES.find((g) => g[0] === c.genre);
+      const c = cfg(), P = await buildProfile(), vibe = c.vibe === "run" ? { ...WAVE_VIBES.run, fit: (x) => runFit(x, c.steps), wider: (x) => runFit(x, c.steps, 0.09) } : WAVE_VIBES[c.vibe], genre = WAVE_GENRES.find((g) => g[0] === c.genre);
       const item = player.item(), curA = item && item.artists && item.artists[0] && item.artists[0].uri;
       const f = fb(), hh = hist(), now = Date.now();
       const recent = heardSince(4 * 3600e3), recent60 = heardSince(60 * DAY);
-      const ok = (t) => t && !w.played.has(t.uri) && !w.queued.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2 && !(hh[t.uri] > now - 2 * DAY);
+      const ok = (t) => t && !w.played.has(t.uri) && !w.queued.has(t.uri) && !w.nope.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2 && !(hh[t.uri] > now - 2 * DAY);
 
       // Новое собираем «голосованием»: трек, который советуют радио нескольких ваших
       // треков и исполнителей сразу, почти наверняка в вашем вкусе
       const votes = new Map();
-      const vote = (list, w8) => { for (const t of list) { if (!t || !t.uri) continue; const v = votes.get(t.uri); if (v) v.v += w8; else votes.set(t.uri, { t, v: w8 }); } };
+      const vote = (list, w8, why) => { for (const t of list) { if (!t || !t.uri) continue; const v = votes.get(t.uri); if (v) v.v += w8; else votes.set(t.uri, { t, v: w8, why }); } };
+      // «Не то, обновить»: начинаем с других песен и исполнителей, чем в прошлый раз
+      const other = (x, k) => (w.seeds.has(x) ? k * 0.1 : k);
       const relatedTops = async (artists, k) => {
         const rel = [...new Set((await Promise.all(artists.map((a) => safe(related(a))))).flat())].filter((a) => !P.aScore.has(a));
         const tops = await Promise.all(shuffle(rel).slice(0, k).map((a) => safe(artistTop(a))));
-        tops.forEach((list) => vote(list.slice(0, 6), 0.8));
+        tops.forEach((list) => vote(list.slice(0, 6), 0.8, "Похожий исполнитель, которого вы ещё не слушали"));
       };
 
       let fam = [], seedTracks = [], seedArtists = [];
       if (c.base === "my") {
         fam = P.topTracks.map(P.metaTrack).filter(Boolean).concat(await liked());
-        seedTracks = weightedSeeds(P.topTracks.slice(0, 40), (u) => P.tScore.get(u) || 0, 3);
-        seedArtists = weightedSeeds([...new Set([...P.rising, ...P.topArtists.slice(0, 15)])], (a) => P.aScore.get(a) || 0, 3);
+        seedTracks = weightedSeeds(P.topTracks.slice(0, 40), (u) => other(u, (P.tScore.get(u) || 0) * (c.hours && P.nowUris.has(u) ? 1.6 : 1)), 3);
+        seedArtists = weightedSeeds([...new Set([...P.rising, ...P.topArtists.slice(0, 15)])], (a) => other(a, P.aScore.get(a) || 0), 3);
       } else if (c.base === "track" && item) {
         seedTracks = [item.uri];
         seedArtists = curA ? [curA] : [];
@@ -300,7 +320,13 @@ plugins.define({
         seedTracks = P.topTracks.slice(0, 2);
       }
       const radios = await Promise.all([...seedTracks.map((u) => safe(radio(u))), ...seedArtists.map((a) => safe(radio(a)))]);
-      radios.forEach((list, i) => vote(list, i < seedTracks.length ? 1 : 0.9));
+      const trackName = (u) => { const t = (item && item.uri === u && item) || P.metaTrack(u) || fam.find((x) => x.uri === u); return t && t.name; };
+      const artistName = (a) => P.aName.get(a) || (a === curA && item.artists[0].name);
+      radios.forEach((list, i) => {
+        const tr = i < seedTracks.length, nm = tr ? trackName(seedTracks[i]) : artistName(seedArtists[i - seedTracks.length]);
+        vote(list, tr ? 1 : 0.9, nm ? (tr ? `Похоже на «${nm}»` : `Слушают вместе с ${nm}`) : "Похоже на то, что вы слушаете");
+      });
+      w.seeds = new Set([...seedTracks, ...seedArtists]);
       if (c.base === "track") fam = fam.concat(radios.flat().filter((t) => P.liked.has(t.uri) || P.tScore.has(t.uri)));
       await relatedTops(seedArtists.slice(0, 2), c.base === "my" ? 4 : 3);
 
@@ -310,7 +336,7 @@ plugins.define({
       else if (genre && genre[2]) q.push(genre[2]);
       else if (vibe.q) q.push(vibe.q);
       let themedSet = null;
-      for (const qq of q) { const tt = await themed(qq, P.ru); vote(tt, 0.5); themedSet = new Set([...(themedSet || []), ...tt.map((t) => t.uri)]); }
+      for (const qq of q) { const tt = await themed(qq, P.ru); vote(tt, 0.5, `Из подборок Spotify: ${qq[P.ru ? 0 : 1]}`); themedSet = new Set([...(themedSet || []), ...tt.map((t) => t.uri)]); }
       let genreArtists = null;
       if (genre && genre[2] && themedSet) genreArtists = new Set([...votes.values()].filter((x) => themedSet.has(x.t.uri)).flatMap((x) => x.t.artists.map((a) => a.uri)));
 
@@ -326,7 +352,8 @@ plugins.define({
 
       // Звучание: сначала самые вероятные кандидаты
       const vOf = (t) => (votes.get(t.uri) || { v: 0 }).v;
-      fam = shuffle(fam).slice(0, 140);
+      const knownFit = (t) => { const ff = vibe.fit && featOf(t.uri); return ff && vibe.fit(ff) > 0 ? 1 : 0; };
+      fam = shuffle(fam).sort((a, b) => knownFit(b) - knownFit(a)).slice(0, 140);
       fresh = fresh.sort((a, b) => vOf(b) - vOf(a) + (Math.random() - 0.5) * 0.4).slice(0, 180);
       await loadFeatures([...fam.slice(0, vibe.fit ? 110 : 50), ...fresh.slice(0, vibe.fit ? 130 : 90)], vibe.fit ? 240 : 150);
       const vibeOk = (list, min) => {
@@ -336,23 +363,41 @@ plugins.define({
         const loose = list.filter((t) => { const ff = featOf(t.uri); return !ff || vibe.fit(ff) > 0; });
         return loose.length >= min ? loose : list;
       };
-      fam = vibeOk(fam, 4); fresh = vibeOk(fresh, 6);
+      if (vibe.wider) {
+        // Бег: песня не в темпе хуже, чем повтор исполнителя, поэтому неподходящие не берём совсем
+        const fits = (fit) => [fam, fresh].map((l) => l.filter((t) => { const ff = featOf(t.uri); return ff && fit(ff) > 0; }));
+        let [a, b] = fits(vibe.fit);
+        if (a.length + b.length < n) [a, b] = fits(vibe.wider);
+        if (a.length + b.length < 4) throw new Error(`мало песен под ${c.steps} шагов в минуту, попробуйте другой темп`);
+        fam = a; fresh = b;
+      } else { fam = vibeOk(fam, 4); fresh = vibeOk(fresh, 6); }
 
       // Ориентир по звучанию: ваши собственные треки этого настроения, а если их мало — весь ваш вкус
       let taste = P.taste;
+      if (!vibe.fit && c.hours && P.hourTaste && taste) taste = taste.map((x, i) => x * 0.4 + P.hourTaste[i] * 0.6);
       if (vibe.fit && P.sampleVecs) {
         const mine = P.sampleVecs.filter((x) => vibe.fit(x.f) > 0).map((x) => x.v);
         if (mine.length >= 4) taste = mine[0].map((_, i) => mine.reduce((s, v) => s + v[i], 0) / mine.length);
       }
       const aff = (t) => t.artists.reduce((s, a) => s + Math.min(3, P.aScore.get(a.uri) || 0) + (f.a[a.uri] || 0) * 0.5 - (sessionSkips.get(a.uri) || 0) * 1.2, 0);
       const vfit = (t) => { const ff = featOf(t.uri); return vibe.fit && ff ? vibe.fit(ff) : 0.5; };
-      const lastHeard = new Map(); for (const p of settings.get("p:stats:plays", []) || []) lastHeard.set(p.u, p.t);
+      const lastHeard = await lib.lastHeard();
       // Знакомое: любимое, но давно не звучавшее — приятнее всего услышать снова
       const famScore = (t) => {
         const ago = (now - (lastHeard.get(t.uri) || now - 30 * DAY)) / DAY;
-        return Math.log1p(P.tScore.get(t.uri) || 0) * 0.55 + (P.liked.has(t.uri) ? 0.4 : 0) + Math.min(1, ago / 14) * 0.8 + aff(t) * 0.15 + vfit(t) * 0.8 + sim(taste, t.uri) * 0.6;
+        return Math.log1p(P.tScore.get(t.uri) || 0) * 0.55 + (P.liked.has(t.uri) ? 0.4 : 0) + Math.min(1, ago / 14) * 0.8 + aff(t) * 0.15 + vfit(t) * 0.8 + sim(taste, t.uri) * 0.6
+          + (c.hours && P.nowUris.has(t.uri) ? 0.3 : 0);
       };
       const newScore = (t) => Math.log1p(vOf(t)) * 1.3 + sim(taste, t.uri) * 1.4 + Math.min(2, aff(t)) * 0.4 + vfit(t) * 0.9 + (themedSet && themedSet.has(t.uri) ? 0.25 : 0);
+
+      const famWhy = (t) => {
+        const last = lastHeard.get(t.uri), days = last ? Math.round((now - last) / DAY) : 0;
+        if (c.base === "playlist" && c.playlist) return `Из плейлиста «${c.playlist.name}»`;
+        if (days >= 14) return `Вы любите эту песню, но не слушали ${days} ${plural(days, "день", "дня", "дней")}`;
+        if (c.hours && (P.nowUris.get(t.uri) || 0) >= 2) return "Вы часто включаете её в это время";
+        if (P.liked.has(t.uri)) return "Из ваших любимых";
+        return P.tScore.has(t.uri) ? "Вы часто её слушаете" : "Популярная песня этого исполнителя";
+      };
 
       // Смешиваем по доле знакомого; от одного исполнителя не больше двух треков, нового — одного
       const share = famShare(), nf = Math.round(n * share), per = new Map();
@@ -364,7 +409,7 @@ plugins.define({
       while (out.length < A.length + B.length) {
         const wantFam = (j >= B.length) || (i < A.length && (out.length === 0 ? Math.random() < share : i / out.length < share));
         const t = wantFam ? A[i++] : B[j++];
-        if (t) out.push(Object.assign(t, { _fam: wantFam }));
+        if (t) out.push(Object.assign(t, { _fam: wantFam, _why: wantFam ? famWhy(t) : (votes.get(t.uri) || {}).why || "Похоже на ваш вкус" }));
       }
       for (let k = 1; k < out.length - 1; k++) if (out[k].artists[0] && out[k - 1].artists[0] && out[k].artists[0].uri === out[k - 1].artists[0].uri) [out[k], out[k + 1]] = [out[k + 1], out[k]];
       return out;
@@ -372,8 +417,7 @@ plugins.define({
 
     const enqueue = async (tracks) => {
       for (const t of tracks) w.queued.set(t.uri, { t, good: false });
-      player.addClaim(tracks.map((t) => t.uri));
-      if (tracks.length) await player.api.addToQueue(tracks.map((t) => ({ uri: t.uri })));
+      if (tracks.length) await player.queueOwn(tracks.map((t) => t.uri));
     };
     const label = () => {
       const c = cfg(), parts = [];
@@ -381,7 +425,8 @@ plugins.define({
       if (c.base === "track") parts.push("от «" + (w.seedName || (it && it.name) || "трека") + "»");
       else if (c.base === "artist") parts.push(w.seedName || "исполнитель");
       else if (c.base === "playlist") parts.push(c.playlist ? c.playlist.name : "плейлист");
-      if (c.vibe !== "any") parts.push(WAVE_VIBES[c.vibe].label.toLowerCase());
+      if (c.vibe === "run") parts.push(`бег, ${c.steps} шагов в минуту`);
+      else if (c.vibe !== "any") parts.push(WAVE_VIBES[c.vibe].label.toLowerCase());
       if (c.genre !== "any") parts.push(WAVE_GENRES.find((g) => g[0] === c.genre)[1].toLowerCase());
       return parts.join(" · ") || "по вашему вкусу";
     };
@@ -395,32 +440,25 @@ plugins.define({
         const c = cfg();
         w.seedName = c.base === "track" ? it && it.name : c.base === "artist" ? it && it.artists && it.artists[0] && it.artists[0].name : "";
         const rebuilding = keepCurrent && w.on;
-        if (!rebuilding) { w.played.clear(); w.count = 0; }
+        if (!rebuilding) { w.played.clear(); w.nope.clear(); w.count = 0; }
         const batch = await nextBatch(12);
         if (!batch.length) throw new Error("не нашлось треков");
         // «Повтор одного трека» не дал бы волне сдвинуться с места
         if (player.state && Number(player.state.repeat) === 2) { try { await player.api.setRepeat(0); } catch {} }
-        w.queued = new Map();
-        player.switching = true;
-        w.on = true;
-        w.run++;
-        w.label = label();
-        try { if (player.api.clearQueue) await player.api.clearQueue(); } catch {}
         // Настройку поменяли — новое начинается сразу, как в радио
-        const [first, ...rest] = batch;
-        w.queued.set(first.uri, { t: first, good: false });
+        w.queued = new Map(batch.map((t) => [t.uri, { t, good: false }]));
         w.cur = null;
-        w.ctx = first.uri;
-        player.claimQueue(first.uri, batch.map((t) => t.uri));
-        await player.api.play({ uri: first.uri }, {}, {});
-        // Очередь добавляем, когда Spotify уже переключился, иначе он может её сбросить
-        for (let k = 0; k < 30 && !(player.item() && player.item().uri === first.uri); k++) await sleep(100);
-        await enqueue(rest);
+        w.on = true;
+        const run = ++w.run;
+        w.label = label();
+        await player.playOwn(batch.map((t) => t.uri), "wave");
+        if (w.run !== run) return;   // пока запускалась, включили другое
         R.toast(rebuilding ? "Волна: " + w.label : "Моя волна: " + w.label, { ms: 1800 });
       } catch (e) {
+        stop();
         R.toast("Волна не запустилась: " + e.message, { ms: 4000 });
         warn("волна", e);
-      } finally { w.busy = false; player.switching = false; notify(); }
+      } finally { w.busy = false; notify(); }
     };
     let rebuildT = 0;
     const stop = (why) => {
@@ -428,13 +466,33 @@ plugins.define({
       if (!w.on) return;
       w.on = false;
       w.run++;
-      if (player.ownsQueue(w.ctx)) player.releaseQueue();   // песни волны не должны играть после неё
+      if (player.ownsQueue("wave")) player.releaseQueue();   // песни волны не должны играть после неё
       notify();
       if (why) R.toast(why, { ms: 1800 });
     };
+    ctx.on(player, "ownlost", (owner) => { if (owner === "wave") stop("Волна остановлена: включили другое"); });
+    // Старые версии забывали песни волны в очереди Spotify. Один раз убираем те, что подбирала волна
+    if (!ctx.get("swept")) setTimeout(async () => {
+      try {
+        if (player.ownCtx()) { ctx.set("swept", true); return; }
+        const left = new Set(((await player.api.getQueue()) || { queued: [] }).queued.map((x) => x.uri).filter((u) => featOf(u)));
+        if (!left.size || await player.dropFromQueue(left, () => !player.ownCtx())) ctx.set("swept", true);
+      } catch (e) { warn("волна: очистка очереди", e); }
+    }, 6000);
     const toggle = () => (w.on ? stop("Волна остановлена") : (sessionSkips.clear(), start()));
     // Настройку поменяли, пока волна подбирает треки: ждём и перестраиваем
     const rebuild = () => { if (!w.on) return; if (w.busy) rebuildT = setTimeout(rebuild, 700); else start({ keepCurrent: true }); };
+    // «Не то, обновить»: всё, что стояло в очереди, больше не предлагаем, подбор идёт от других песен
+    const another = () => {
+      if (!w.on || w.busy) return;
+      for (const u of w.queued.keys()) if (!w.played.has(u)) w.nope.add(u);
+      if (w.cur) {
+        w.nope.add(w.cur.uri);
+        w.cur.artists.slice(0, 1).forEach((a) => sessionSkips.set(a.uri, (sessionSkips.get(a.uri) || 0) + 1));
+      }
+      start({ keepCurrent: true });
+    };
+    const why = () => (w.on && w.cur && w.cur._why) || "";
     const changed = () => { if (w.on) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 700); } notify(); };
 
     // ---------- Обучение ----------
@@ -531,6 +589,10 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
 .raf-wv-head { padding: 18px 26px 4px; display: grid; gap: 4px; }
 .raf-wv-head h2 { margin: 0; font: 800 26px var(--raf-font); color: #fff; }
 .raf-wv-now { font: 500 13px var(--raf-font); color: rgba(255,255,255,.6); }
+.raf-wv-why { min-height: 40px; display: flex; align-items: center; gap: 14px; margin: 8px 0 12px; }
+.raf-wv-body > .raf-setting { border: 0; padding: 0; }
+.raf-wv-why > span { flex: 1; min-width: 0; font: 500 14px/1.4 var(--raf-font); color: rgba(255,255,255,.85); }
+.raf-wv-why[hidden] { display: none; }
 .raf-wv-body { padding: 4px 26px 24px; display: grid; gap: 16px; }
 .raf-wv-lbl { font: 700 11px var(--raf-font); letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.45); margin-bottom: 8px; }
 .raf-wv-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.05); }
@@ -547,6 +609,7 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
 .raf-wv-chip:hover { border-color: rgba(255,255,255,.35); color: #fff; }
 .raf-wv-chip.is-active { background: var(--raf-accent, #a78bfa); border-color: transparent; color: var(--raf-on-accent, #000); }
 .raf-wv-mix { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; font: 600 12px var(--raf-font); color: rgba(255,255,255,.6); }
+.raf-wv-mix[hidden] { display: none; }
 .raf-wv-mix .raf-slider-row { min-width: 0; }
 .raf-wv-foot { font: 500 12px/1.5 var(--raf-font); color: rgba(255,255,255,.5); border-top: 1px solid rgba(255,255,255,.06); padding-top: 14px; }
 .raf-wv-foot b { color: rgba(255,255,255,.8); font-weight: 600; }
@@ -565,7 +628,8 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
     tile.addEventListener("keydown", (e) => { if (e.key === "Enter") openPanel(); });
     const paintTile = () => {
       tile.classList.toggle("is-on", w.on);
-      tileSub.textContent = w.busy ? "Подбираю…" : w.on ? "Играет · " + w.label : "Музыка под ваш вкус";
+      tileSub.textContent = w.busy ? "Подбираю…" : w.on ? why() || w.label : "Музыка под ваш вкус";
+      tile.title = why() || "Моя волна (Ctrl+Shift+W)";
       glyph(tilePlay, 16);
     };
     listeners.add(paintTile);
@@ -596,11 +660,14 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
       const c = cfg(), it = player.item();
       const big = h("button", { class: "raf-wv-big", "aria-label": "Запустить или остановить волну", onClick: () => toggle() });
       const now = h("div", { class: "raf-wv-now" });
+      const whyText = h("span"), again = ui.button("Не то, обновить", another, { iconName: "refresh" }), whyRow = h("div", { class: "raf-wv-why" }, whyText, again);
       const card = h("div", { class: "raf-wv-card" });
       const paint = () => {
         glyph(big, 34);
         if (modal) modal.classList.toggle("is-on", w.on && !(player.state && player.state.isPaused));
         now.textContent = w.busy ? "Подбираю треки…" : w.on ? `Играет: ${w.label}. Сыграно ${w.count}.` : `Сейчас настроено: ${label()}`;
+        whyRow.hidden = !w.on; again.disabled = w.busy;
+        whyText.textContent = why();
       };
       listeners.add(paint);
       const mo = new MutationObserver(() => { if (!card.isConnected) { listeners.delete(paint); mo.disconnect(); } });
@@ -634,6 +701,9 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
       };
       paintSeed();
 
+      const runRow = h("div", { class: "raf-wv-mix", style: { marginTop: "12px" }, hidden: true }, "Темп шага",
+        ui.slider({ min: 140, max: 190, step: 5, value: c.steps, format: (v) => v + " в минуту", onChange: (v) => { ctx.set("steps", v); changed(); } }));
+      runRow.hidden = c.vibe !== "run";
       const chipRow = (ids, key, get) => {
         const row = h("div", { class: "raf-wv-chips" });
         for (const id of ids) {
@@ -641,6 +711,7 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
             const v = cfg()[key] === id && id !== "any" ? "any" : id;
             ctx.set(key, v);
             card.querySelectorAll(`.raf-wv-chip[data-key="${key}"]`).forEach((x) => x.classList.toggle("is-active", x.dataset.id === v));
+            runRow.hidden = cfg().vibe !== "run";
             changed();
           } }, get(id));
           b.dataset.key = key;
@@ -665,13 +736,14 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
       card.append(
         h("div", { class: "raf-wv-hero" }, h("div", { class: "raf-wv-blob b1" }), h("div", { class: "raf-wv-blob b2" }), h("div", { class: "raf-wv-blob b3" }), big,
           inModal ? h("button", { class: "raf-iconbtn raf-wv-close", "aria-label": "Закрыть", onClick: closePanel }, icon("close", 20)) : null),
-        h("div", { class: "raf-wv-head" }, h("h2", null, "Моя волна"), now),
+        h("div", { class: "raf-wv-head" }, h("h2", null, "Моя волна"), now, whyRow),
         h("div", { class: "raf-wv-body" },
           h("div", null, h("div", { class: "raf-wv-lbl" }, "Основа"), seg, seed),
           h("div", null, h("div", { class: "raf-wv-lbl" }, "Настроение"), chipRow(WAVE_MOODS, "vibe", (id) => WAVE_VIBES[id].label)),
-          h("div", null, h("div", { class: "raf-wv-lbl" }, "Занятие"), chipRow(WAVE_ACTS, "vibe", (id) => WAVE_VIBES[id].label)),
+          h("div", null, h("div", { class: "raf-wv-lbl" }, "Занятие"), chipRow(WAVE_ACTS, "vibe", (id) => WAVE_VIBES[id].label), runRow),
           h("div", null, h("div", { class: "raf-wv-lbl" }, "Жанр"), chipRow(WAVE_GENRES.map((g) => g[0]), "genre", (id) => WAVE_GENRES.find((g) => g[0] === id)[1])),
           h("div", null, h("div", { class: "raf-wv-lbl" }, "Знакомое и новое"), h("div", { class: "raf-wv-mix" }, "Знакомое", mix, "Новое")),
+          ui.row("Учитывать время суток", "Утром и ночью волна подбирает то, что вы обычно слушаете в эти часы", ui.toggle(c.hours, (v) => { ctx.set("hours", v); changed(); }, "Учитывать время суток")),
           foot));
       paint();
       return card;
@@ -681,17 +753,19 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
     ctx.on(player, "playpause", () => notify());
 
     ctx.hotkey("ctrl+shift+w", () => (modal ? closePanel() : openPanel()), "Моя волна");
-    R.wave = { start, stop, toggle, open: openPanel, state: w };
+    R.wave = { start, stop, toggle, another, open: openPanel, state: w };
 
     if (DEV) R.devTests.wave = async () => {
       const res = {};
       const tryIt = async (name, f) => { try { res[name] = await f(); } catch (e) { res[name] = "ERR " + (e && e.message); } };
       await tryIt("profile", async () => { profileAt = 0; const P = await buildProfile(); return { top: P.topTracks.length, artists: P.topArtists.slice(0, 5).map((a) => P.aName.get(a)), rising: P.rising.map((a) => P.aName.get(a)), taste: P.taste && P.taste.map((x) => x.toFixed(2)).join(","), ru: P.ru }; });
       const saved = { base: ctx.get("base"), vibe: ctx.get("vibe"), genre: ctx.get("genre") };
-      const show = (b) => b.map((t) => `${t._fam ? "★" : "+"} ${t.artists.map((a) => a.name).join(", ")} — ${t.name}`);
+      const show = (b) => b.map((t) => `${t._fam ? "★" : "+"} ${t.artists.map((a) => a.name).join(", ")} — ${t.name} (${t._why})`);
       await tryIt("my", async () => { ctx.set("base", "my"); ctx.set("vibe", "any"); ctx.set("genre", "any"); return show(await nextBatch(10)); });
       await tryIt("sad", async () => { ctx.set("vibe", "sad"); return show(await nextBatch(10)); });
       await tryIt("workoutRap", async () => { ctx.set("vibe", "workout"); ctx.set("genre", "rap"); return show(await nextBatch(10)); });
+      await tryIt("run", async () => { ctx.set("vibe", "run"); ctx.set("genre", "any"); return (await nextBatch(10)).map((t) => [t.name, (featOf(t.uri) || {}).tempo]); });
+      await tryIt("hours", async () => { const P = await buildProfile(); return { songs: P.nowUris.size, taste: P.hourTaste && P.hourTaste.map((x) => +x.toFixed(2)) }; });
       await tryIt("artist", async () => { ctx.set("base", "artist"); ctx.set("vibe", "any"); ctx.set("genre", "any"); return show(await nextBatch(8)); });
       await tryIt("related", async () => { const P = await buildProfile(); const rel = await related(P.topArtists[0]); return rel.length; });
       await tryIt("repeatFirst", async () => { ctx.set("base", "my"); ctx.set("vibe", "any"); ctx.set("genre", "any"); const firsts = []; for (let k = 0; k < 4; k++) firsts.push((await nextBatch(10))[0].name); return firsts; });

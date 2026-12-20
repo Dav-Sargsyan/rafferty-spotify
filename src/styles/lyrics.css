@@ -166,6 +166,12 @@
 
 .raf-lyrics.is-plain .raf-ly-line { color: rgba(255, 255, 255, 0.85); cursor: text; transform: none; font-size: calc(var(--ly-size) * 0.78); }
 
+/* Перевод и произношение */
+.raf-ly-sub { margin-top: 0.22em; font-size: max(15px, 0.5em); font-weight: 500; line-height: 1.35; letter-spacing: 0; text-transform: none; color: inherit; opacity: 0.82; }
+.raf-ly-sub.is-say { opacity: 0.62; }
+.raf-ly-sub + .raf-ly-sub { margin-top: 0.1em; }
+.raf-ly-editbtn.is-on { background: #fff; color: #000; }
+
 /* Статус: поиск / нет текста */
 .raf-ly-status { display: none; align-self: center; justify-self: start; pointer-events: none; }
 .raf-lyrics[data-align="center"] .raf-ly-status { justify-self: center; }

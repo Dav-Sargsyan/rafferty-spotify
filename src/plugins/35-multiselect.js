@@ -17,7 +17,7 @@ plugins.define({
   ],
 
   start(ctx) {
-    const ROW = '[role="row"]';
+    const ROW = '[role="row"][aria-selected]';   // без строки заголовков
     const GUTTER = '[aria-colindex="1"]';
 
     ctx.css(`
@@ -33,7 +33,10 @@ plugins.define({
 .raf-ms-dragging, .raf-ms-dragging * { user-select: none !important; cursor: ns-resize !important; }
 `);
 
-    const gridOf = (el) => el && el.closest('[role="grid"]');
+    // Только списки песен. Медиатека слева и карусели на главной — тоже role="grid", и открытый
+    // плейлист там отмечен aria-selected: без этой проверки вместо обложек и названий были бы точки.
+    const isTracks = (grid) => !!grid && !grid.closest("#Desktop_LeftSidebar_Id") && !!grid.querySelector('[data-testid="tracklist-row"]');
+    const gridOf = (el) => { const g = el && el.closest('[role="grid"]'); return isTracks(g) ? g : null; };
     const rowOf = (el) => el && el.closest(ROW);
     const isSel = (row) => row && row.getAttribute("aria-selected") === "true";
     const idxOf = (row) => Number(row && row.getAttribute("aria-rowindex")) || 0;
@@ -108,7 +111,7 @@ plugins.define({
     }, true);
     ctx.listen(window, "keyup", (e) => {
       if (e.target && /^(input|textarea)$/i.test(e.target.tagName)) return;
-      document.querySelectorAll('[role="grid"]').forEach((g) => refresh(g));
+      document.querySelectorAll('[role="grid"]').forEach((g) => { if (isTracks(g)) refresh(g); });
     }, true);
 
     // ----- протягивание -----
@@ -246,6 +249,8 @@ plugins.define({
         }
         refresh(grid);
         diag.dots = grid.classList.contains("raf-ms-on");
+        window.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift" }));
+        diag.dotsOutsideTracks = [...document.querySelectorAll(".raf-ms-on")].filter((g) => !isTracks(g)).length;   // должно быть 0
         // Снять выделение: Escape, как сделал бы пользователь
         document.activeElement && document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await sleep(120);

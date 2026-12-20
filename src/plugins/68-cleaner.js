@@ -1,11 +1,12 @@
-// Чистка плейлистов: находит повторы и недоступные песни. Ничего не удаляет без подтверждения.
+// Чистка плейлистов: находит повторы и недоступные песни, недоступные меняет на те же песни
+// из другого релиза. Без подтверждения ничего не трогает.
 
 plugins.define({
   id: "cleaner",
   name: "Чистка плейлистов",
   category: "tools",
   icon: "broom",
-  description: "Находит в плейлистах повторы и недоступные песни. Что из найденного удалить, решаете вы.",
+  description: "Находит в плейлистах повторы и недоступные песни. Недоступные меняет на те же песни из другого релиза, а что удалить, решаете вы.",
   settings: [],
 
   start(ctx) {
@@ -13,17 +14,7 @@ plugins.define({
     const artistOf = (t) => (t.artists && t.artists[0] && t.artists[0].name) || "";
     const artists = (t) => (t.artists || []).map((a) => a.name).filter(Boolean).join(", ");
 
-    const load = async (uri) => {
-      const out = [];
-      for (let offset = 0; offset < 10000;) {
-        const r = await R.svc("PlaylistAPI").getContents(uri, { limit: 500, offset });
-        const items = (r && r.items) || [];
-        out.push(...items);
-        offset += items.length;
-        if (!items.length || offset >= (Number(r.totalLength) || 0)) break;
-      }
-      return out;
-    };
+    const load = (uri) => lib.tracks(uri);
     // Первая копия остаётся, остальные — кандидаты на удаление
     const analyse = (items) => {
       const seen = new Set(), dup = [], dead = [];
@@ -39,20 +30,12 @@ plugins.define({
 
     this.panel = () => {
       const out = h("div", { class: "raf-section" });
-      const sel = h("select", { class: "raf-select" }, h("option", { value: "" }, "Загружаю плейлисты…"));
-      let lists = [];
-      (async () => {
-        try {
-          const r = await R.svc("RootlistAPI").getContents({ flatten: true });
-          lists = (r.items || []).filter((x) => x.type === "playlist" && x.uri && (x.isOwnedBySelf || x.canEditItems));
-          sel.replaceChildren(h("option", { value: "" }, lists.length ? "Выберите плейлист" : "Своих плейлистов нет"), ...lists.map((x) => h("option", { value: x.uri }, x.name)));
-        } catch (e) { sel.replaceChildren(h("option", { value: "" }, "Не удалось загрузить плейлисты")); warn("чистка", e); }
-      })();
+      const sel = ui.playlists(() => check(), { value: lib.here() || "" });
 
       const check = async () => {
         const uri = sel.value;
         if (!uri) { out.replaceChildren(); return; }
-        const name = (lists.find((x) => x.uri === uri) || {}).name || "";
+        const name = sel.names.get(uri) || "";
         out.replaceChildren(h("p", { class: "raf-muted" }, "Проверяю…"));
         let items;
         try { items = await load(uri); } catch (e) { out.replaceChildren(h("p", { class: "raf-muted" }, "Не удалось прочитать плейлист: " + e.message)); return; }
@@ -73,17 +56,50 @@ plugins.define({
           } catch (e) { R.toast("Не получилось: " + e.message, { kind: "err" }); del.disabled = false; armed = false; label(); }
         }, { kind: "danger", iconName: "trash" });
         const label = () => { del.lastChild.textContent = !chosen.size ? "Ничего не отмечено" : armed ? `Точно убрать ${chosen.size} из «${name}»? Нажмите ещё раз` : `Убрать отмеченные: ${chosen.size}`; };
-        const group = (title, list) => list.length ? h("div", null, h("h2", { style: { fontSize: "20px", margin: "8px 0" } }, `${title}: ${list.length}`),
+        const group = (title, list, rows) => list.length ? h("div", null, h("h2", { style: { fontSize: "20px", margin: "8px 0" } }, `${title}: ${list.length}`),
           list.map((t) => {
             const box = h("input", { type: "checkbox" });
             box.checked = chosen.has(t);
             box.addEventListener("change", () => { box.checked ? chosen.add(t) : chosen.delete(t); armed = false; label(); });
-            return h("label", { class: "raf-listrow", style: { justifyContent: "flex-start", cursor: "pointer" } }, box, h("span", { title: `${artists(t)} – ${t.name}` }, `${t.name || "Без названия"}${artists(t) ? " – " + artists(t) : ""}`));
+            const row = h("label", { class: "raf-listrow", style: { justifyContent: "flex-start", cursor: "pointer" } }, box, h("span", { title: `${artists(t)} – ${t.name}` }, `${t.name || "Без названия"}${artists(t) ? " – " + artists(t) : ""}`));
+            rows.set(t, row);
+            return row;
           })) : null;
+        // Недоступные: сразу ищем ту же песню в другом релизе
+        const twins = new Map(), rows = new Map(), found = h("p", { class: "raf-muted" }, "Ищу замену недоступным…");
+        const fix = ui.button("Заменить", async () => {
+          fix.disabled = true;
+          let n = 0, bad = null;
+          const pl = R.svc("PlaylistAPI"), have = new Set(items.map((t) => t.uri));
+          for (const [t, x] of twins) {
+            try {
+              // Сначала ставим новую на то же место и только потом убираем старую
+              if (!have.has(x.uri)) await pl.add(uri, [x.uri], { before: { uid: t.uid } });
+              await pl.remove(uri, [{ uri: t.uri, uid: t.uid }]);
+              have.add(x.uri); n++;
+            } catch (e) { bad = e; }
+          }
+          R.toast(bad ? `Заменил ${n} из ${twins.size}: ${bad.message}` : `Заменил ${songs(n)} в «${name}»`, { kind: bad ? "err" : "ok" });
+          check();
+        }, { kind: "primary", iconName: "refresh" });
+        fix.hidden = true;
+        const replace = dead.length ? h("div", { class: "raf-stack" }, found, h("div", { class: "raf-row" }, fix)) : null;
+        if (dead.length) (async () => {
+          let done = 0;
+          await pool(dead.slice(0, 200), 3, async (t) => {
+            if (sel.value !== uri) return;
+            try {
+              const x = await lib.twin(t), row = rows.get(t);
+              if (x) { twins.set(t, x); if (row) row.append(h("small", { class: "raf-twin" }, "есть: " + (x.album || x.name))); }
+            } catch (e) { warn("замена", e); }
+            found.textContent = `Ищу замену недоступным: ${++done} из ${dead.length}`;
+          });
+          found.textContent = twins.size ? `Нашёл в других релизах: ${twins.size} из ${dead.length}. Новые песни встанут на те же места.` : "В других релизах этих песен нет: остаётся ждать или убрать их.";
+          fix.hidden = !twins.size; fix.lastChild.textContent = `Заменить ${songs(twins.size)}`;
+        })();
         label();
-        out.replaceChildren(...[group("Повторы", dup), group("Недоступные", dead), h("div", { class: "raf-row" }, del)].filter(Boolean));
+        out.replaceChildren(...[group("Недоступные", dead, rows), replace, group("Повторы", dup, rows), h("div", { class: "raf-row" }, del)].filter(Boolean));
       };
-      sel.addEventListener("change", check);
       return h("div", { class: "raf-section" }, sel, out);
     };
     ctx.onStop(() => { this.panel = null; });
