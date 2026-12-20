@@ -143,7 +143,7 @@ plugins.define({
   settings: [
     { key: "fontSize", type: "slider", label: "Размер текста", min: 24, max: 72, step: 2, default: 42, format: (v) => v + " px", hidden: true },
     { key: "align", type: "select", label: "Выравнивание", default: "left", options: [{ value: "left", label: "По левому краю" }, { value: "center", label: "По центру" }], hidden: true },
-    { key: "background", type: "select", label: "Фон", default: "cover", options: [{ value: "cover", label: "Размытая обложка" }, { value: "gradient", label: "Живой градиент" }, { value: "solid", label: "Однотонный" }, { value: "image", label: "Своё фото" }], hidden: true },
+    { key: "background", type: "select", label: "Фон", default: "cover", options: [{ value: "cover", label: "Размытая обложка" }, { value: "gradient", label: "Живой градиент" }, { value: "smoke", label: "Дым" }, { value: "solid", label: "Однотонный" }, { value: "paper", label: "Светлый" }, { value: "color", label: "Свой цвет" }, { value: "image", label: "Своё фото" }], hidden: true },
     { key: "showInfo", type: "toggle", label: "Обложка и управление слева", default: true, hidden: true },
     { key: "blurFar", type: "toggle", label: "Размывать дальние строки", default: true, hint: "Красивее, но немного больше нагрузка на видеокарту", hidden: true },
     { key: "offset", type: "slider", label: "Сдвиг синхронизации", min: -2000, max: 2000, step: 50, default: 0, format: (v) => (v > 0 ? "+" : "") + v + " мс", hint: "Если текст спешит или отстаёт от голоса" },
@@ -172,6 +172,8 @@ plugins.define({
     { key: "progress", type: "select", label: "Полоса прогресса", default: "bar", options: [{ value: "bar", label: "Обычная полоса" }, { value: "wave", label: "Волна громкости (как в SoundCloud)" }, { value: "none", label: "Скрыть" }], hidden: true },
     { key: "volume", type: "toggle", label: "Ползунок громкости", default: true, hidden: true },
     { key: "bgBlur", type: "slider", label: "Размытие фона-обложки", min: 0, max: 160, step: 10, default: 90, format: (v) => v + " px", hidden: true },
+    { key: "bgColor", type: "color", label: "Свой цвет фона", default: "#33264d", hidden: true },
+    { key: "bgKeep", type: "toggle", label: "Этот фон для всех видов", default: false, hidden: true },
     { key: "picBlur", type: "slider", label: "Размытие своего фото", min: 0, max: 100, step: 2, default: 14, format: (v) => (v ? v + " px" : "нет"), hidden: true },
     { key: "shade", type: "slider", label: "Затемнение фона", min: 0, max: 100, step: 5, default: 100, format: (v) => v + "%", hidden: true },
   ],
@@ -194,7 +196,7 @@ plugins.define({
 
     const offset = () => ctx.get("offset");
     const pos = () => player.position() + offset();
-    const stage = lyricStage(ctx, { root: () => root, data: () => data, pos, editing: () => ed.on && ed.tab, loading: () => !!root && root.classList.contains("is-loading"), browsing: () => performance.now() < manualUntil });
+    const stage = lyricStage(ctx, { kind: () => bgKind(), root: () => root, data: () => data, pos, editing: () => ed.on && ed.tab, loading: () => !!root && root.classList.contains("is-loading"), browsing: () => performance.now() < manualUntil });
     const anchor = () => stage.anchor();   // на какой высоте держим текущую строку
 
     // ---------- Разметка ----------
@@ -308,6 +310,11 @@ plugins.define({
       root.dataset.bg = ctx.get("background");
       root.dataset.scene = ctx.get("scene") || "none";
       stage.attrs(root);
+      // Светлому фону нужен тёмный текст, в каком бы виде он ни стоял
+      const kind = bgKind();
+      root.dataset.kind = kind;
+      st.setProperty("--bg-own", ctx.get("bgColor"));
+      root.classList.toggle("is-light", kind === "paper" || (kind === "color" && color.lum(ctx.get("bgColor")) > 0.45));
       root.classList.toggle("is-italic", ctx.get("italic"));
       root.classList.toggle("is-lower", ctx.get("lower") && !ctx.get("upper"));
       st.setProperty("--lp-tilt", ctx.get("tilt") / 100);
@@ -326,7 +333,7 @@ plugins.define({
         const all = stageFull; stageFull = false;
         if (!root) return;
         applyOptions();
-        if (all) { stage.reset(); stage.restage(); stage.start(); stage.song(player.item(), true); paintBg(); }
+        if (all) { stage.reset(); stage.restage(); stage.start(); stage.tone(player.item()); stage.song(player.item(), true); paintBg(); }
         if (data && (data.synced || data.plain)) renderLines(); else showSample();
         paintProgress();
         requestAnimationFrame(() => applyScroll(false));
@@ -341,6 +348,7 @@ plugins.define({
     // Фон-обложка: размывается один раз на песню
     const bgKey = () => (stage.on() ? "back" : "background"), bgKind = () => ctx.get(bgKey());
     const paintBg = async () => {
+      stage.paintTones();
       if (root && bgKind() === "image") return paintPic();
       const cv = els.bgImg, url = els.cover.src, blur = ctx.get("bgBlur");
       if (!root || !url || bgKind() !== "cover") return;
@@ -384,7 +392,7 @@ plugins.define({
           if (pic) URL.revokeObjectURL(pic.url);
           pic = { bmp: await createImageBitmap(blob), url: URL.createObjectURL(blob) };
           if (!root) return;
-          bgKind() === "image" ? paintPic() : setOpt(bgKey(), "image");
+          bgKind() === "image" ? paintPic() : setBg("image");
           paintDock();
         } catch (e) { warn("свой фон", e); R.toast("Не получилось открыть картинку. Подойдут JPG, PNG и WebP", { kind: "err" }); }
       });
@@ -395,9 +403,32 @@ plugins.define({
       if (pic) URL.revokeObjectURL(pic.url);
       pic = null;
       for (const [k, v] of [["background", "cover"], ["back", "cover"]]) if (ctx.get(k) === "image") ctx.set(k, v);
+      ctx.set("bgKeep", false);
       paintDock();
     };
     const picTools = () => (bgKind() === "image" ? group("Своё фото", h("div", { class: "raf-row" }, ui.button(pic ? "Выбрать другое" : "Выбрать фото", pickPic), pic ? ui.button("Удалить", dropPic) : null)) : null);
+    // Один список фонов на все виды. «Переливы» у обычного вида и у сцен называются по-разному только внутри
+    const toBack = (v) => (v === "gradient" ? "glow" : v), toBg = (v) => (v === "glow" ? "gradient" : v);
+    const setBg = (v) => {
+      remember(null, snapshot());
+      // Своё выбирают себе, а не виду: такой фон остаётся и при смене вида
+      if (v === "image" || v === "color") ctx.set("bgKeep", true);
+      ctx.set(bgKey(), stage.on() ? toBack(v) : toBg(v));
+    };
+    const keepBg = (v) => (ctx.get("bgKeep") ? { ...v, background: toBg(bgKind()), back: toBack(bgKind()), bgBlur: ctx.get("bgBlur") } : v);
+    const bgTiles = () => {
+      const item = player.item(), img = (item && R.imageUrl(item, "small")) || "", art = (cls, ...k) => h("span", { class: "raf-ed-bg " + cls, style: cls === "is-own" ? { background: ctx.get("bgColor") } : {} }, k);
+      const list = [["cover", "Обложка", art("", h("img", { src: img, alt: "" }))], ["gradient", "Переливы", art("is-gradient")], ["smoke", "Дым", art("is-smoke")], ["solid", "Ровный", art("is-solid")], ["paper", "Светлый", art("is-paper")], ["color", "Свой цвет", art("is-own")], ["image", "Своё фото", art("is-pic", pic ? h("img", { src: pic.url, alt: "" }) : icon("plus", 24))]];
+      return h("div", { class: "raf-ed-tiles is-mid" }, list.map(([v, label, a]) => { const on = toBg(bgKind()) === v; return h("button", { class: "raf-ed-tile" + (on ? " is-active" : ""), "aria-pressed": String(on), onClick: () => { if (v === "image" && !pic) return pickPic(); setBg(v); paintDock(); } }, a, h("span", { class: "raf-ed-lbl" }, label)); }));
+    };
+    const colorTool = () => {
+      if (bgKind() !== "color") return null;
+      const inp = h("input", { type: "color", class: "raf-ed-color", value: ctx.get("bgColor"), "aria-label": "Цвет фона" });
+      inp.addEventListener("input", () => { setOpt("bgColor", inp.value); const t = els.dock.querySelector(".raf-ed-bg.is-own"); if (t) t.style.background = inp.value; });
+      return group("Цвет", inp);
+    };
+    ctx.onSetting("bgColor", () => applyOptions());
+    ["background", "back"].forEach((k) => ctx.onSetting(k, () => applyOptions()));
     const bgBlurRange = () => (bgKind() === "image" ? range("picBlur", "Размытие фото") : bgKind() === "cover" ? range("bgBlur", "Размытие обложки") : null);
     ctx.onSetting("picBlur", paintBg);
     ctx.onSetting("bgBlur", paintBg);
@@ -422,6 +453,7 @@ plugins.define({
         }).catch(() => {});
       }
 
+      stage.tone(item);
       stage.song(item);
 
       const uri = item.uri;
@@ -447,7 +479,7 @@ plugins.define({
     // ---------- Редактор вида: прямо поверх текста ----------
     // Внизу док с наглядными элементами, сверху тот же экран в уменьшенном виде. Всё применяется сразу.
     const DEFS = new Map(plugins.get("lyrics").def.settings.map((x) => [x.key, x]));
-    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "transWeb", "say", "picBlur"].includes(k));
+    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "transWeb", "say", "picBlur", "bgColor", "bgKeep"].includes(k));
     const look = (over) => Object.fromEntries(LOOK_KEYS.map((k) => [k, k in over ? over[k] : DEFS.get(k).default]));
     const PRESETS = [
       ["Обычный", look({})],
@@ -476,7 +508,7 @@ plugins.define({
     const SAMPLE = ["Так выглядят строки,", "которые уже спели", "А это строка, которую поют сейчас", "Так выглядят строки,", "до которых ещё не дошли", "Ля-ля-ля"];
     const ed = { on: false, tab: "presets", undo: [], start: null };
 
-    const snapshot = () => Object.fromEntries([...LOOK_KEYS, "offset", "picBlur"].map((k) => [k, ctx.get(k)]));
+    const snapshot = () => Object.fromEntries([...LOOK_KEYS, "offset", "picBlur", "bgColor", "bgKeep"].map((k) => [k, ctx.get(k)]));
     // Запомнить прежнее значение, чтобы «Отменить» вернуло его. Движение одного ползунка — один шаг
     const remember = (key, vals) => {
       const last = ed.undo[ed.undo.length - 1], now = performance.now();
@@ -545,7 +577,8 @@ plugins.define({
     const lay = (cls) => h("span", { class: "raf-ed-lay " + cls }, h("b"), h("i"), h("i"), h("i"));
 
     const DOCK = {
-      presets: () => [["Сцены", SCENES], ["Обычные", PRESETS]].map(([cap, list]) => group(cap, h("div", { class: "raf-ed-presets" }, list.map(([name, v]) => {
+      presets: () => [["Сцены", SCENES], ["Обычные", PRESETS]].map(([cap, list]) => group(cap, h("div", { class: "raf-ed-presets" }, list.map(([name, own]) => {
+        const v = keepBg(own);
         const on = LOOK_KEYS.every((k) => ctx.get(k) === v[k]);
         return h("button", { class: "raf-ed-preset" + (on ? " is-active" : ""), "aria-pressed": String(on), onClick: () => { setMany(v); paintDock(); } }, preview(v), h("span", { class: "raf-ed-lbl" }, name));
       })))),
@@ -575,16 +608,13 @@ plugins.define({
         ctx.get("showInfo") ? group("Полоса трека", tiles("progress", [["bar", "Полоса", h("span", { class: "raf-ed-pb" })], ["wave", "Волна", h("span", { class: "raf-ed-pw" }, [5, 12, 20, 14, 24, 16, 9, 18, 11, 6].map((n) => h("i", { style: { height: n + "px" } })))], ["none", "Убрать", h("span", { class: "raf-ed-dash" }, "нет")]])) : null,
         ctx.get("showInfo") ? group("Громкость", flips(flip("volume", "Показывать ползунок"))) : null,
       ],
-      bg: () => {
-        if (stage.on()) return [group("Фон", words("back")), picTools(), bgKind() === "image" ? h("div", { class: "raf-ed-col" }, bgBlurRange(), range("shade", "Затемнение по краям")) : null, group("Что летает", words("fx")), ctx.get("back") === "paper" ? null : group("Цвета", words("tone")), bgKind() === "image" ? null : h("div", { class: "raf-ed-col" }, range("shade", "Затемнение по краям"), bgBlurRange())];
-        const item = player.item();
-        const img = (item && R.imageUrl(item, "small")) || "";
-        return [
-          group("Что на фоне", tiles("background", [["cover", "Обложка", h("span", { class: "raf-ed-bg" }, h("img", { src: img, alt: "" }))], ["gradient", "Живой градиент", h("span", { class: "raf-ed-bg is-gradient" })], ["solid", "Один цвет", h("span", { class: "raf-ed-bg is-solid" })], ["image", "Своё фото", h("span", { class: "raf-ed-bg is-pic" }, pic ? h("img", { src: pic.url, alt: "" }) : icon("plus", 26))]], "is-big")),
-          picTools(),
-          h("div", { class: "raf-ed-col" }, bgBlurRange(), range("shade", "Затемнение, чтобы текст читался")),
-        ];
-      },
+      bg: () => [
+        group("Фон", bgTiles()),
+        colorTool(), picTools(),
+        h("div", { class: "raf-ed-col" }, bgBlurRange(), range("shade", "Затемнение, чтобы текст читался"), flips(flip("bgKeep", "Этот фон для всех видов"))),
+        stage.on() ? group("Что летает", words("fx")) : null,
+        stage.on() && bgKind() !== "paper" ? group("Цвета", words("tone")) : null,
+      ],
       sub: () => [
         group("Под каждой строкой", flips(flip("trans", "Перевод на русский"), flip("say", "Произношение латиницей"))),
         ctx.get("trans") ? group("Если у Spotify перевода нет", flips(flip("transWeb", "Переводить через MyMemory")), h("div", { class: "raf-ed-note" }, "Текст песни отправится на сервер MyMemory. Бесплатно получается две-три песни в день, готовые переводы хранятся на компьютере.")) : null,

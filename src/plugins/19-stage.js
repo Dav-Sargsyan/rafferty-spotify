@@ -90,7 +90,7 @@ const STAGE_TONES = {
 };
 const STAGE_OPTIONS = {
   card: [["player", "Плеер"], ["vinyl", "Винил"], ["cassette", "Кассета"], ["photo", "Полароид"], ["mini", "Плашка"], ["none", "Без карточки"]],
-  back: [["glow", "Переливы"], ["cover", "Обложка"], ["smoke", "Дым"], ["solid", "Ровный"], ["paper", "Светлый"], ["image", "Своё фото"]],
+  back: [["glow", "Переливы"], ["cover", "Обложка"], ["smoke", "Дым"], ["solid", "Ровный"], ["paper", "Светлый"], ["color", "Свой цвет"], ["image", "Своё фото"]],
   lay: [["flow", "Лента"], ["center", "По центру"], ["big", "Крупно"], ["bottom", "Под карточкой"]],
   anim: [["light", "Свет по буквам"], ["karaoke", "Караоке"], ["fade", "Проявление"], ["rise", "Снизу вверх"], ["zoom", "Наезд"], ["type", "Печать"], ["wave", "Волна"]],
   fx: [["dust", "Пыль"], ["snow", "Снег"], ["rain", "Дождь"], ["stars", "Звёзды"], ["none", "Нет"]],
@@ -287,9 +287,9 @@ const lyricStage = (ctx, api) => {
   const paintBack = () => {
     const root = api.root(), fx = ctx.get("fx");
     if (!root) return;
-    if (!grainEl.style.backgroundImage) grainEl.style.backgroundImage = stageGrain();
-    if (bitsKind !== fx) { bitsKind = fx; bits.forEach((b, k) => { b.style.backgroundImage = fx === "none" ? "" : stageBits(fx, k); }); }
-    if (!is("back", "smoke")) return;
+    if (on() && !grainEl.style.backgroundImage) grainEl.style.backgroundImage = stageGrain();
+    if (on() && bitsKind !== fx) { bitsKind = fx; bits.forEach((b, k) => { b.style.backgroundImage = fx === "none" ? "" : stageBits(fx, k); }); }
+    if (api.kind() !== "smoke") return;
     const c = getComputedStyle(root), key = c.getPropertyValue("--lp-warm") + c.getPropertyValue("--lp-cool");
     if (fogKey === key) return;
     fogKey = key;
@@ -308,7 +308,7 @@ const lyricStage = (ctx, api) => {
 
   let lastUri = null, tones = {};
   const paintTones = () => {
-    const r = api.root(), t = { ...tones, ...STAGE_TONES[ctx.get("tone")] };
+    const r = api.root(), t = { ...tones, ...(on() ? STAGE_TONES[ctx.get("tone")] : null) };
     if (!r) return;
     for (const k of ["base", "warm", "cool", "key"]) t[k] ? r.style.setProperty("--lp-" + k, t[k]) : r.style.removeProperty("--lp-" + k);
     paintBack();
@@ -316,15 +316,22 @@ const lyricStage = (ctx, api) => {
   const song = (item, quiet) => {
     if (!on() || !item) return;
     build();
-    const big = R.imageUrl(item, "xlarge") || R.imageUrl(item, "large"), small = R.imageUrl(item, "small");
+    const big = R.imageUrl(item, "xlarge") || R.imageUrl(item, "large");
     e.covers.forEach((x) => { if (big && x.src !== big) x.src = big; });
     e.names.forEach((x) => { x.textContent = item.name || ""; });
     e.artists.forEach((x) => { x.textContent = player.artists(item); });
     if (lastUri === item.uri) return;
     lastUri = item.uri;
     if (!quiet) { hold = performance.now() + 1500; gaps = []; }
-    if (small) stageTones(small).then((t) => { if (lastUri === item.uri) { tones = t; paintTones(); } }).catch(() => {});
     loadBars(item);
+  };
+  // Цвета обложки нужны и обычному виду: на них держится дым
+  let toneUri = null;
+  const tone = (item) => {
+    const small = item && R.imageUrl(item, "small");
+    if (!small || toneUri === item.uri) return;
+    toneUri = item.uri;
+    stageTones(small).then((t) => { if (toneUri === item.uri) { tones = t; paintTones(); } }).catch(() => {});
   };
 
   // ---------- Строка: слова со своим временем ----------
@@ -338,12 +345,12 @@ const lyricStage = (ctx, api) => {
   };
   const size = () => { const r = api.root(); if (r) r.style.setProperty("--u", String(is("lay", "bottom") ? clamp((innerHeight - 330) / 1030, 0.26, 0.56) : clamp((innerHeight - 220) / 1030, 0.28, 0.622))); };
   return {
-    el, back, strip: strip.el, on, plan, paint, progress, tick, song, wake, line, size, paintTones,
+    el, back, strip: strip.el, on, plan, paint, progress, tick, song, wake, line, size, paintTones, tone,
     get modes() { return e.trans; },
     anchor: () => (!on() ? 0.4 : is("lay", "bottom") && !is("card", "mini", "none") ? 0.84 : is("lay", "flow") ? 0.5 : is("card", "none") ? 0.47 : 0.54),
     attrs: (root) => { for (const k of Object.keys(STAGE_OPTIONS)) root.dataset[k] = ctx.get(k); },
     start: () => { if (!on()) return; build(); size(); paintTones(); wake(); },
     restage: () => { kind = null; lastUri = null; },
-    reset: () => { lastUri = null; hold = 0; clearTimeout(clock); clearTimeout(idleT); bars.forEach((a) => a.cancel()); bars = []; },
+    reset: () => { lastUri = toneUri = null; hold = 0; clearTimeout(clock); clearTimeout(idleT); bars.forEach((a) => a.cancel()); bars = []; },
   };
 };
