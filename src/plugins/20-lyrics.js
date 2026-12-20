@@ -143,7 +143,7 @@ plugins.define({
   settings: [
     { key: "fontSize", type: "slider", label: "Размер текста", min: 24, max: 72, step: 2, default: 42, format: (v) => v + " px", hidden: true },
     { key: "align", type: "select", label: "Выравнивание", default: "left", options: [{ value: "left", label: "По левому краю" }, { value: "center", label: "По центру" }], hidden: true },
-    { key: "background", type: "select", label: "Фон", default: "cover", options: [{ value: "cover", label: "Размытая обложка" }, { value: "gradient", label: "Живой градиент" }, { value: "solid", label: "Однотонный" }], hidden: true },
+    { key: "background", type: "select", label: "Фон", default: "cover", options: [{ value: "cover", label: "Размытая обложка" }, { value: "gradient", label: "Живой градиент" }, { value: "solid", label: "Однотонный" }, { value: "image", label: "Своё фото" }], hidden: true },
     { key: "showInfo", type: "toggle", label: "Обложка и управление слева", default: true, hidden: true },
     { key: "blurFar", type: "toggle", label: "Размывать дальние строки", default: true, hint: "Красивее, но немного больше нагрузка на видеокарту", hidden: true },
     { key: "offset", type: "slider", label: "Сдвиг синхронизации", min: -2000, max: 2000, step: 50, default: 0, format: (v) => (v > 0 ? "+" : "") + v + " мс", hint: "Если текст спешит или отстаёт от голоса" },
@@ -172,6 +172,7 @@ plugins.define({
     { key: "progress", type: "select", label: "Полоса прогресса", default: "bar", options: [{ value: "bar", label: "Обычная полоса" }, { value: "wave", label: "Волна громкости (как в SoundCloud)" }, { value: "none", label: "Скрыть" }], hidden: true },
     { key: "volume", type: "toggle", label: "Ползунок громкости", default: true, hidden: true },
     { key: "bgBlur", type: "slider", label: "Размытие фона-обложки", min: 0, max: 160, step: 10, default: 90, format: (v) => v + " px", hidden: true },
+    { key: "picBlur", type: "slider", label: "Размытие своего фото", min: 0, max: 100, step: 2, default: 14, format: (v) => (v ? v + " px" : "нет"), hidden: true },
     { key: "shade", type: "slider", label: "Затемнение фона", min: 0, max: 100, step: 5, default: 100, format: (v) => v + "%", hidden: true },
   ],
   panel() {
@@ -338,15 +339,67 @@ plugins.define({
     ctx.onSetting("offset", () => { sync(true); paintTap(); });
 
     // Фон-обложка: размывается один раз на песню
+    const bgKey = () => (stage.on() ? "back" : "background"), bgKind = () => ctx.get(bgKey());
     const paintBg = async () => {
+      if (root && bgKind() === "image") return paintPic();
       const cv = els.bgImg, url = els.cover.src, blur = ctx.get("bgBlur");
-      if (!root || !url || (stage.on() ? ctx.get("back") : ctx.get("background")) !== "cover") return;
+      if (!root || !url || bgKind() !== "cover") return;
       const soft = h("canvas");
       try { await R.softCover(url, soft, { blur, size: Math.max(innerWidth, innerHeight) * 1.3 }); } catch { return; }
-      if (!root || els.bgImg !== cv || els.cover.src !== url || ctx.get("bgBlur") !== blur) return;
+      if (!root || els.bgImg !== cv || els.cover.src !== url || ctx.get("bgBlur") !== blur || bgKind() !== "cover") return;
       cv.width = soft.width; cv.height = soft.height;
       cv.getContext("2d").drawImage(soft, 0, 0);
     };
+    // Своё фото: лежит в хранилище на этом компьютере, размытие рисуется один раз, а не в каждом кадре
+    let pic;   // undefined — ещё не читали, null — фото нет
+    const loadPic = async () => {
+      if (pic !== undefined) return pic;
+      const blob = await store.get("lyrics-bg");
+      if (pic === undefined) pic = blob ? { bmp: await createImageBitmap(blob).catch(() => null), url: URL.createObjectURL(blob) } : null;
+      if (pic && !pic.bmp) pic = null;
+      return pic;
+    };
+    const paintPic = async () => {
+      const p = await loadPic(), cv = root && els.bgImg;
+      if (!root || !p || bgKind() !== "image") { if (root && !p && bgKind() === "image") cv.width = cv.height = 1; return; }
+      const blur = ctx.get("picBlur"), W = p.bmp.width, H = p.bmp.height, show = Math.max(innerWidth, (innerHeight * W) / H);   // ширина фото на экране
+      const w = Math.round(Math.min(W, show * (window.devicePixelRatio || 1), blur ? clamp((8 * show) / blur, 240, 2560) : 2560)), hh = Math.round((w * H) / W), b = (blur * w) / show, pad = b * 2;
+      cv.width = w; cv.height = hh;
+      const g = cv.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      g.filter = blur ? `blur(${b.toFixed(2)}px)` : "none";
+      g.drawImage(p.bmp, -pad, (-pad * hh) / w, w + pad * 2, hh + (pad * 2 * hh) / w);
+    };
+    const pickPic = () => {
+      const f = h("input", { type: "file", accept: "image/*" });
+      f.addEventListener("change", async () => {
+        const file = f.files && f.files[0];
+        if (!file) return;
+        try {
+          const src = await createImageBitmap(file), k = Math.min(1, 2560 / Math.max(src.width, src.height)), c = h("canvas", { width: Math.round(src.width * k), height: Math.round(src.height * k) }), g = c.getContext("2d");
+          g.imageSmoothingQuality = "high";
+          g.drawImage(src, 0, 0, c.width, c.height);
+          const blob = await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("пустая картинка"))), "image/jpeg", 0.92));
+          await store.set("lyrics-bg", blob);
+          if (pic) URL.revokeObjectURL(pic.url);
+          pic = { bmp: await createImageBitmap(blob), url: URL.createObjectURL(blob) };
+          if (!root) return;
+          bgKind() === "image" ? paintPic() : setOpt(bgKey(), "image");
+          paintDock();
+        } catch (e) { warn("свой фон", e); R.toast("Не получилось открыть картинку. Подойдут JPG, PNG и WebP", { kind: "err" }); }
+      });
+      f.click();
+    };
+    const dropPic = async () => {
+      await store.set("lyrics-bg", undefined);
+      if (pic) URL.revokeObjectURL(pic.url);
+      pic = null;
+      for (const [k, v] of [["background", "cover"], ["back", "cover"]]) if (ctx.get(k) === "image") ctx.set(k, v);
+      paintDock();
+    };
+    const picTools = () => (bgKind() === "image" ? group("Своё фото", h("div", { class: "raf-row" }, ui.button(pic ? "Выбрать другое" : "Выбрать фото", pickPic), pic ? ui.button("Удалить", dropPic) : null)) : null);
+    const bgBlurRange = () => (bgKind() === "image" ? range("picBlur", "Размытие фото") : bgKind() === "cover" ? range("bgBlur", "Размытие обложки") : null);
+    ctx.onSetting("picBlur", paintBg);
     ctx.onSetting("bgBlur", paintBg);
     ctx.onSetting("background", paintBg);
 
@@ -394,7 +447,7 @@ plugins.define({
     // ---------- Редактор вида: прямо поверх текста ----------
     // Внизу док с наглядными элементами, сверху тот же экран в уменьшенном виде. Всё применяется сразу.
     const DEFS = new Map(plugins.get("lyrics").def.settings.map((x) => [x.key, x]));
-    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "transWeb", "say"].includes(k));
+    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "transWeb", "say", "picBlur"].includes(k));
     const look = (over) => Object.fromEntries(LOOK_KEYS.map((k) => [k, k in over ? over[k] : DEFS.get(k).default]));
     const PRESETS = [
       ["Обычный", look({})],
@@ -423,7 +476,7 @@ plugins.define({
     const SAMPLE = ["Так выглядят строки,", "которые уже спели", "А это строка, которую поют сейчас", "Так выглядят строки,", "до которых ещё не дошли", "Ля-ля-ля"];
     const ed = { on: false, tab: "presets", undo: [], start: null };
 
-    const snapshot = () => Object.fromEntries([...LOOK_KEYS, "offset"].map((k) => [k, ctx.get(k)]));
+    const snapshot = () => Object.fromEntries([...LOOK_KEYS, "offset", "picBlur"].map((k) => [k, ctx.get(k)]));
     // Запомнить прежнее значение, чтобы «Отменить» вернуло его. Движение одного ползунка — один шаг
     const remember = (key, vals) => {
       const last = ed.undo[ed.undo.length - 1], now = performance.now();
@@ -458,13 +511,13 @@ plugins.define({
     // --- кирпичики дока ---
     const group = (cap, ...kids) => h("div", { class: "raf-ed-g" }, h("div", { class: "raf-ed-cap" }, cap), kids);
     const tiles = (key, list, cls = "") => h("div", { class: "raf-ed-tiles " + cls }, list.map(([value, label, art]) =>
-      h("button", { class: "raf-ed-tile" + (ctx.get(key) === value ? " is-active" : ""), "aria-pressed": String(ctx.get(key) === value), onClick: () => { setOpt(key, value); paintDock(); } }, art, h("span", { class: "raf-ed-lbl" }, label))));
+      h("button", { class: "raf-ed-tile" + (ctx.get(key) === value ? " is-active" : ""), "aria-pressed": String(ctx.get(key) === value), onClick: () => { if (value === "image" && !pic) return pickPic(); setOpt(key, value); paintDock(); } }, art, h("span", { class: "raf-ed-lbl" }, label))));
     const range = (key, cap) => {
       const d = DEFS.get(key);
       return group(cap || d.label, ui.slider({ min: d.min, max: d.max, step: d.step, value: ctx.get(key), format: d.format, onInput: (v) => setOpt(key, v) }));
     };
     const flip = (key, label) => h("label", { class: "raf-ed-flip" }, ui.toggle(ctx.get(key), (v) => { setOpt(key, v); paintDock(); }, label), h("span", null, label));
-    const words = (key) => h("div", { class: "raf-ed-words" }, STAGE_OPTIONS[key].map(([v, label]) => h("button", { class: "raf-ed-word" + (ctx.get(key) === v ? " is-active" : ""), "aria-pressed": String(ctx.get(key) === v), onClick: () => { setOpt(key, v); paintDock(); } }, label)));
+    const words = (key) => h("div", { class: "raf-ed-words" }, STAGE_OPTIONS[key].map(([v, label]) => h("button", { class: "raf-ed-word" + (ctx.get(key) === v ? " is-active" : ""), "aria-pressed": String(ctx.get(key) === v), onClick: () => { if (v === "image" && !pic) return pickPic(); setOpt(key, v); paintDock(); } }, label)));
     const flips = (...list) => h("div", { class: "raf-ed-flips" }, list);
 
     // Мини-экран для готового вида
@@ -521,12 +574,13 @@ plugins.define({
         ctx.get("showInfo") ? group("Громкость", flips(flip("volume", "Показывать ползунок"))) : null,
       ],
       bg: () => {
-        if (stage.on()) return [group("Фон", words("back")), group("Что летает", words("fx")), ctx.get("back") === "paper" ? null : group("Цвета", words("tone")), h("div", { class: "raf-ed-col" }, range("shade", "Затемнение по краям"), ctx.get("back") === "cover" ? range("bgBlur", "Размытие обложки") : null)];
+        if (stage.on()) return [group("Фон", words("back")), picTools(), bgKind() === "image" ? h("div", { class: "raf-ed-col" }, bgBlurRange(), range("shade", "Затемнение по краям")) : null, group("Что летает", words("fx")), ctx.get("back") === "paper" ? null : group("Цвета", words("tone")), bgKind() === "image" ? null : h("div", { class: "raf-ed-col" }, range("shade", "Затемнение по краям"), bgBlurRange())];
         const item = player.item();
         const img = (item && R.imageUrl(item, "small")) || "";
         return [
-          group("Что на фоне", tiles("background", [["cover", "Обложка", h("span", { class: "raf-ed-bg" }, h("img", { src: img, alt: "" }))], ["gradient", "Живой градиент", h("span", { class: "raf-ed-bg is-gradient" })], ["solid", "Один цвет", h("span", { class: "raf-ed-bg is-solid" })]], "is-big")),
-          h("div", { class: "raf-ed-col" }, ctx.get("background") === "cover" ? range("bgBlur", "Размытие обложки") : null, range("shade", "Затемнение, чтобы текст читался")),
+          group("Что на фоне", tiles("background", [["cover", "Обложка", h("span", { class: "raf-ed-bg" }, h("img", { src: img, alt: "" }))], ["gradient", "Живой градиент", h("span", { class: "raf-ed-bg is-gradient" })], ["solid", "Один цвет", h("span", { class: "raf-ed-bg is-solid" })], ["image", "Своё фото", h("span", { class: "raf-ed-bg is-pic" }, pic ? h("img", { src: pic.url, alt: "" }) : icon("plus", 26))]], "is-big")),
+          picTools(),
+          h("div", { class: "raf-ed-col" }, bgBlurRange(), range("shade", "Затемнение, чтобы текст читался")),
         ];
       },
       sub: () => [
@@ -653,7 +707,7 @@ plugins.define({
     let wave = null;   // { uri, bins }
     const loadWave = async (item) => {
       wave = null;
-      if (els.progress.classList.contains("has-wave")) { els.progress.classList.remove("has-wave"); paintProgress(); }
+      els.progress.classList.remove("has-wave");
       if (ctx.get("progress") !== "wave" || !item) return;
       try {
         const bins = await getWave(item);
@@ -686,10 +740,7 @@ plugins.define({
       };
       paint(els.waveBack, "rgba(255,255,255,0.22)");
       paint(els.waveFront, "#ffffff");
-      const fresh = !els.progress.classList.contains("has-wave");
       els.progress.classList.add("has-wave");
-      // Скрытый элемент CSS-переход не проигрывает, а сразу встаёт в конец: запускаем ход заново, когда волна видна
-      if (fresh) paintProgress();
     };
 
     const setStatus = (text, loading) => {
@@ -808,22 +859,11 @@ plugins.define({
 
     const paintProgress = () => {
       if (!root) return;
-      const d = player.duration();
-      const p = player.position();
-      const frac = d ? clamp(p / d, 0, 1) : 0;
-      const s = player.state;
-      // Полоска и волна двигаются CSS-переходом до конца трека: ни одного кадра из JS
-      const moving = [
-        [els.bar, (f) => `scaleX(${f})`],
-        [els.waveFill, (f) => `translateX(${(f - 1) * 100}%)`],
-        [els.waveIn, (f) => `translateX(${(1 - f) * 100}%)`],
-      ];
-      for (const [el, tf] of moving) { el.style.transition = "none"; el.style.transform = tf(frac); }
-      if (s && !s.isPaused && d) {
-        void els.bar.offsetWidth;
-        const tr = `transform ${Math.max(0, d - p) / (s.speed || 1)}ms linear`;
-        for (const [el, tf] of moving) { el.style.transition = tr; el.style.transform = tf(1); }
-      }
+      const p = player.position(), s = player.state;
+      // Полоску и волну двигает браузер: ни одного кадра из JS
+      runWithSong(els.bar, "scaleX(0)");
+      runWithSong(els.waveFill, "translateX(-100%)");
+      runWithSong(els.waveIn, "translateX(100%)");
       els.cur.textContent = fmtTime(p);
       els.playBtn.replaceChildren(icon(s && s.isPaused ? "play" : "pause", 26));
       root.classList.toggle("is-paused", !!(s && s.isPaused));
@@ -857,6 +897,7 @@ plugins.define({
     const unsubs = [];
     lyrics.open = () => {
       if (root) return;
+      loadPic().then(() => { if (ed.on && ed.tab === "bg") paintDock(); });
       build();
       applyOptions();
       const fwd = findForwardButton();
@@ -866,12 +907,14 @@ plugins.define({
       requestAnimationFrame(() => root && root.classList.add("raf-in"));
       unsubs.push(player.on("update", onUpdate), player.on("songchange", onSong));
       let sizeT = 0;
-      const onResize = () => { applyScroll(false); drawWave(); stage.size(); if (stage.on() && ctx.get("lay") === "big") { clearTimeout(sizeT); sizeT = setTimeout(() => restage(false), 150); } };
+      const onResize = () => {
+        clearTimeout(els.picT); els.picT = setTimeout(() => { if (root && bgKind() === "image") paintPic(); }, 200); applyScroll(false); drawWave(); stage.size(); if (stage.on() && ctx.get("lay") === "big") { clearTimeout(sizeT); sizeT = setTimeout(() => restage(false), 150); } };
       window.addEventListener("resize", onResize, { passive: true });
       unsubs.push(() => window.removeEventListener("resize", onResize));
       clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) { els.cur.textContent = fmtTime(player.position()); if (stage.on()) stage.tick(); } }, 1000);
       stage.start();
       renderTrack();
+      if (bgKind() === "image") paintPic();
       paintProgress();
       els.syncVol();
     };

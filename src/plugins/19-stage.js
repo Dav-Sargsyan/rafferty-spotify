@@ -90,7 +90,7 @@ const STAGE_TONES = {
 };
 const STAGE_OPTIONS = {
   card: [["player", "Плеер"], ["vinyl", "Винил"], ["cassette", "Кассета"], ["photo", "Полароид"], ["mini", "Плашка"], ["none", "Без карточки"]],
-  back: [["glow", "Переливы"], ["cover", "Обложка"], ["smoke", "Дым"], ["solid", "Ровный"], ["paper", "Светлый"]],
+  back: [["glow", "Переливы"], ["cover", "Обложка"], ["smoke", "Дым"], ["solid", "Ровный"], ["paper", "Светлый"], ["image", "Своё фото"]],
   lay: [["flow", "Лента"], ["center", "По центру"], ["big", "Крупно"], ["bottom", "Под карточкой"]],
   anim: [["light", "Свет по буквам"], ["karaoke", "Караоке"], ["fade", "Проявление"], ["rise", "Снизу вверх"], ["zoom", "Наезд"], ["type", "Печать"], ["wave", "Волна"]],
   fx: [["dust", "Пыль"], ["snow", "Снег"], ["rain", "Дождь"], ["stars", "Звёзды"], ["none", "Нет"]],
@@ -131,6 +131,21 @@ const stageGrain = () => stageCanvas(180, 180, (g) => {
   for (let i = 0; i < im.data.length; i += 4) { im.data[i] = im.data[i + 1] = im.data[i + 2] = Math.random() * 255; im.data[i + 3] = 9; }
   g.putImageData(im, 0, 0);
 });
+
+// Полоса, которая идёт вместе с песней. Не CSS-переход: у скрытого элемента он сразу встаёт в конец,
+// и полоса появлялась заполненной. Эта анимация знает своё время, даже пока её не видно.
+const runWithSong = (el, from) => {
+  const s = player.state, d = player.duration();
+  let a = el._song;
+  if (!a || a._d !== d || a.playState === "idle") {
+    if (a) a.cancel();
+    a = el._song = el.animate([{ transform: from }, { transform: "none" }], { duration: Math.max(1, d), fill: "both" });
+    a._d = d;
+  }
+  a.playbackRate = (s && s.speed) || 1;
+  a.currentTime = d ? clamp(player.position(), 0, d) : 0;
+  !s || s.isPaused || !d ? a.pause() : a.play();
+};
 
 // api: { root(), data(), pos(), editing(), browsing(), loading(), scroller() }
 const lyricStage = (ctx, api) => {
@@ -238,11 +253,8 @@ const lyricStage = (ctx, api) => {
     if (e.tapeA) { e.tapeA.style.scale = String((104 - 42 * k) / 104); e.tapeB.style.scale = String((62 + 42 * k) / 104); }
   };
   const progress = () => {
-    const s = player.state, d = player.duration(), p = player.position(), paused = !s || s.isPaused;
-    for (const { run } of e.trans) {
-      run.style.transition = "none"; run.style.transform = `translateX(${(d ? clamp(p / d, 0, 1) : 0) * 100 - 100}%)`;
-      if (!paused && d) { void run.offsetWidth; run.style.transition = `transform ${Math.max(0, d - p) / ((s && s.speed) || 1)}ms linear`; run.style.transform = "translateX(0)"; }
-    }
+    const s = player.state, p = player.position(), paused = !s || s.isPaused;
+    for (const { run } of e.trans) runWithSong(run, "translateX(-100%)");
     tick();
     for (const b of [...e.trans.map((t) => t.play), e.quick]) if (b) b.replaceChildren(icon(paused ? "play" : "pause", 24));
     for (const a of bars) { a.currentTime = p; a.playbackRate = (s && s.speed) || 1; paused ? a.pause() : a.play(); }

@@ -13,6 +13,7 @@ plugins.define({
     { key: "podcasts", type: "toggle", label: "Фильтры «Подкасты» и «Аудиокниги»", default: true },
     { key: "lyrics", type: "toggle", label: "Микрофон Spotify в плеере", hint: "Тексты Rafferty открывает соседняя кнопка", default: true },
     { key: "full", type: "toggle", label: "Кнопка «Во весь экран» в плеере", default: true },
+    { key: "overlayBtn", type: "toggle", label: "Кнопка «Текст поверх окон» в плеере", default: false },
     { key: "whatsNew", type: "toggle", label: "Кнопка «Что нового» (колокольчик)", default: false },
     { key: "friends", type: "toggle", label: "Кнопка «Друзья»", default: false },
     { key: "install", type: "toggle", label: "«Установить приложение»", default: true },
@@ -22,6 +23,7 @@ plugins.define({
     const RULES = {
       lyrics: '[data-testid="lyrics-button"]',
       full: '[data-testid="fullscreen-mode-button"]',
+      overlayBtn: ".raf-ov-btn",
       whatsNew: '[data-testid="whats-new-feed-button"], button[aria-label="What\'s New"], button[aria-label="Что нового"]',
       friends: '[data-testid="friend-activity-button"], button[aria-label="Friend Activity"], button[aria-label="Действия друзей"], button[aria-label="Друзья"]',
       install: 'a[href*="/download"], button[aria-label="Install App"], button[aria-label="Установить приложение"]',
@@ -48,7 +50,7 @@ plugins.define({
     ctx.css(".raf-hidden{display:none !important;}");
     ctx.watch('[data-testid="home-chips-row"], [role="listbox"], [role="tablist"], button[role="checkbox"]', hideChips);
 
-    ["lyrics", "full", "whatsNew", "friends", "install"].forEach((k) => ctx.onSetting(k, applyCss));
+    ["lyrics", "full", "overlayBtn", "whatsNew", "friends", "install"].forEach((k) => ctx.onSetting(k, applyCss));
     ctx.on(plugins, "change", applyCss);   // без наших текстов родной микрофон нужен
     ctx.onSetting("podcasts", hideChips);
     ctx.onStop(() => document.querySelectorAll(".raf-hidden").forEach((e) => e.classList.remove("raf-hidden")));

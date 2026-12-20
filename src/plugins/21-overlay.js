@@ -1,6 +1,29 @@
 // Текст поверх окон: строка песни видна над браузером, игрой в окне, чем угодно.
 // Рисует аудиомодуль (tools/audio/Overlay.cs), страница только присылает текст и место в песне.
 
+// Кнопка в панели плеера. Живёт отдельно от плагина: нажали, когда он выключен, — включится сам.
+const overlayBtn = h("button", { class: "raf-np-btn raf-ov-btn", onClick: async () => {
+  if (R.overlay) R.overlay.toggle();
+  else { settings.set("p:overlay:shown", true); await plugins.setEnabled("overlay", true); }
+  paintOverlayBtn();
+  if (R.overlay && R.overlay.shown() && !(await link.quiet("/status"))) return R.toast("Модуль Rafferty не отвечает, а текст рисует он. Перезапустите Spotify", { kind: "err" });
+  R.toast(R.overlay && R.overlay.shown() ? "Текст поверх окон включён" : "Текст поверх окон скрыт");
+}, onContextmenu: (e) => { e.preventDefault(); hub.selectPlugin("overlay"); } }, icon("screen", 18));
+const paintOverlayBtn = () => {
+  const on = !!(R.overlay && R.overlay.shown());
+  overlayBtn.classList.toggle("is-on", on);
+  overlayBtn.setAttribute("aria-pressed", String(on));
+  overlayBtn.setAttribute("aria-label", "Текст поверх окон");
+  overlayBtn.title = `Текст поверх окон: ${on ? "включён" : "выключен"}. Правый клик — настройки`;
+};
+// Рядом с кнопкой текстов. Встаём после родного микрофона: место перед ним занимает она
+watch('[data-testid="control-button-queue"]', (q) => {
+  const mic = document.querySelector('[data-testid="lyrics-button"]'), at = mic || q;
+  if (at.nextElementSibling !== overlayBtn) at.after(overlayBtn);
+});
+plugins.on("change", paintOverlayBtn);
+paintOverlayBtn();
+
 plugins.define({
   id: "overlay",
   name: "Текст поверх окон",
@@ -53,7 +76,7 @@ plugins.define({
       if (sub && my === run) push(sub);
     };
     const all = () => { style(); song(); };
-    const show = (on) => { shown = on; ctx.set("shown", on); all(); };
+    const show = (on) => { shown = on; ctx.set("shown", on); all(); paintOverlayBtn(); };
 
     ctx.on(player, "songchange", song);
     ctx.on(player, "update", sync);
@@ -64,8 +87,9 @@ plugins.define({
     ctx.onStop(link.listen((e) => { if (e === "online") all(); else if (e === "overlay:placed") { st.moving = false; paint(); R.toast("Запомнил место текста"); } }));
     ctx.onStop(() => { run++; send("/overlay/set?on=0"); });
     ctx.hotkey("ctrl+shift+o", () => { show(!shown); R.toast(shown ? "Текст поверх окон включён" : "Текст поверх окон скрыт"); }, "Текст поверх окон");
-    R.overlay = { toggle: () => { show(!shown); return shown; } };
-    ctx.onStop(() => { delete R.overlay; });
+    R.overlay = { toggle: () => { show(!shown); return shown; }, shown: () => shown };
+    paintOverlayBtn();
+    ctx.onStop(() => { delete R.overlay; paintOverlayBtn(); });
     all();
 
     this.panel = () => {

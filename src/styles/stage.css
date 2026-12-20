@@ -25,6 +25,7 @@
 .raf-lyrics[data-scene="stage"] .raf-ly-shade { background: radial-gradient(120% 105% at 50% 46%, transparent 30%, rgba(0, 0, 0, 0.72)); }
 .raf-lyrics[data-scene="stage"][data-back="solid"] .raf-ly-shade { background: radial-gradient(130% 120% at 50% 46%, transparent 35%, rgba(0, 0, 0, 0.4)); }
 .raf-lyrics[data-scene="stage"][data-back="paper"] .raf-ly-shade { background: radial-gradient(120% 110% at 50% 46%, transparent 45%, rgba(88, 74, 56, 0.28)); }
+.raf-lyrics[data-scene="stage"][data-back="image"] .raf-ly-shade { background: radial-gradient(120% 105% at 50% 46%, rgba(6, 5, 9, 0.42) 20%, rgba(6, 5, 9, 0.8)); }
 .raf-lyrics[data-scene="stage"][data-back="cover"] .raf-ly-shade { background: radial-gradient(120% 105% at 50% 46%, rgba(9, 7, 12, 0.46) 20%, rgba(6, 5, 9, 0.86)); }
 .raf-lyrics[data-scene="stage"] :is(.raf-lp-bits, .raf-lp-fog, .raf-lp-grain, .raf-lp-dim) { display: block; position: absolute; inset: 0; pointer-events: none; }
 .raf-lyrics[data-scene="stage"]:not([data-back="smoke"]) .raf-lp-fog, .raf-lyrics[data-scene="stage"][data-fx="none"] .raf-lp-bits { display: none; }
@@ -68,7 +69,7 @@
   box-shadow: 0 0 70px rgba(255, 250, 245, 0.05), 0 26px 70px rgba(0, 0, 0, 0.45);
   transition: border-radius 0.85s cubic-bezier(0.24, 1, 0.32, 1);
 }
-.raf-lyrics[data-scene="stage"]:is([data-back="cover"], [data-back="smoke"]) .raf-lp[data-card="player"] .raf-lp-in { background: linear-gradient(color-mix(in srgb, var(--lp-warm, #332c33) 45%, #1b181e), color-mix(in srgb, var(--lp-cool, #262a35) 35%, #17151a)) padding-box, linear-gradient(112deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.26)) border-box; }
+.raf-lyrics[data-scene="stage"]:is([data-back="cover"], [data-back="smoke"], [data-back="image"]) .raf-lp[data-card="player"] .raf-lp-in { background: linear-gradient(color-mix(in srgb, var(--lp-warm, #332c33) 45%, #1b181e), color-mix(in srgb, var(--lp-cool, #262a35) 35%, #17151a)) padding-box, linear-gradient(112deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.26)) border-box; }
 @keyframes raf-lp-sway {
   from { transform: rotateY(calc(var(--sway) * -1deg)) rotateX(calc(var(--sway) * 0.22deg)) rotateZ(calc(var(--sway) * -0.1deg)); }
   to { transform: rotateY(calc(var(--sway) * 1deg)) rotateX(calc(var(--sway) * -0.22deg)) rotateZ(calc(var(--sway) * 0.1deg)); }

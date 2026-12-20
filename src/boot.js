@@ -103,8 +103,9 @@ async function devAudioReport() {
   R.timings.ownMs = +(plugins.list().reduce((s, p) => s + (p.cpuMs || 0), 0) + (R.timings.hookMs || 0)).toFixed(1);
   log(`готов за ${R.timings.bootMs} мс (собственная работа ${R.timings.ownMs} мс)`);
 
-  // Автообновление ставит новую версию, пока Spotify открыт: подсказываем перезапустить
-  setTimeout(checkUpdateNotice, 5000);
+  // При каждом запуске Spotify просим модуль посмотреть, нет ли новой версии. Он ставит её сам,
+  // не закрывая Spotify, а мы подсказываем перезапустить
+  setTimeout(checkUpdateOnStart, 6000);
   let lastCheck = Date.now();
   window.addEventListener("focus", () => { if (Date.now() - lastCheck > 30 * 60000) { lastCheck = Date.now(); checkUpdateNotice(); } });
 
@@ -117,6 +118,21 @@ async function devAudioReport() {
     }, 12000);
     setTimeout(devReport, 75000); devAudioReport(); devLayoutWatch(); }
 })();
+
+async function checkUpdateOnStart() {
+  let j = null;
+  // Модуль мог ещё не подняться: после включения компьютера Spotify бывает быстрее
+  for (let i = 0; i < 6 && !j; i++) { j = await link.quiet("/status"); if (!j) await sleep(10000); }
+  if (!j) return;
+  await checkUpdateNotice();
+  const recent = Date.now() - settings.get("update:asked", 0) < 5 * 60000;   // страницу просто перезагрузили
+  if (updateNoticeShown || j.autoUpdate === false || recent) return;
+  settings.set("update:asked", Date.now());
+  if (!j.updating) { try { await fetch(link.url + "/update", { cache: "no-store" }); } catch { return; } }
+  // Во время установки модуль перезапускается и ненадолго пропадает, это не ошибка
+  for (let i = 0; i < 60; i++) { await sleep(3000); const s = await link.quiet("/status"); if (s && !s.updating) break; }
+  await checkUpdateNotice();
+}
 
 let updateNoticeShown = false;
 async function checkUpdateNotice() {

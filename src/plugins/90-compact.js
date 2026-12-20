@@ -86,14 +86,8 @@ html.raf-compact-on .raf-cm-topbtn { color: var(--raf-accent, #a78bfa); }
     };
     const paintProgress = () => {
       if (!root) return;
-      const d = player.duration(), p = player.position(), s = player.state;
-      els.fill.style.transition = "none";
-      els.fill.style.transform = `scaleX(${d ? clamp(p / d, 0, 1) : 0})`;
-      if (s && !s.isPaused && d) {
-        void els.fill.offsetWidth;
-        els.fill.style.transition = `transform ${Math.max(0, d - p) / (s.speed || 1)}ms linear`;
-        els.fill.style.transform = "scaleX(1)";
-      }
+      const p = player.position(), s = player.state;
+      runWithSong(els.fill, "scaleX(0)");
       els.cur.textContent = fmt(p);
       els.play.replaceChildren(icon(s && s.isPaused ? "play" : "pause", 24));
       root.classList.toggle("is-paused", !!(s && s.isPaused));

@@ -29,6 +29,11 @@
   transition: opacity 0.9s;
 }
 .raf-lyrics[data-bg="cover"] .raf-ly-bgimg { opacity: 1; }
+/* Своё фото: целиком по экрану, темнее, чтобы текст читался на любом */
+.raf-lyrics:is([data-scene="none"][data-bg="image"], [data-scene="stage"][data-back="image"]) .raf-ly-bgimg { display: block; opacity: 1; inset: 0; width: 100%; height: 100%; animation: none; }
+.raf-lyrics[data-scene="none"][data-bg="image"] .raf-ly-shade { background: linear-gradient(90deg, rgba(0, 0, 0, 0.3), transparent 45%, rgba(0, 0, 0, 0.18)), linear-gradient(180deg, rgba(0, 0, 0, 0.3), transparent 25%, transparent 75%, rgba(0, 0, 0, 0.35)), rgba(0, 0, 0, 0.42); }
+.raf-ed-bg.is-pic { display: grid; place-items: center; color: #eff4ea; }
+.raf-ed-bg.is-pic img { filter: none; transform: none; }
 .raf-ly-blob { position: absolute; width: 80vmax; height: 80vmax; border-radius: 50%; display: none; will-change: transform; }
 .raf-lyrics[data-bg="gradient"] .raf-ly-blob { display: block; }
 .raf-ly-blob-a { left: -25vmax; top: -35vmax; background: radial-gradient(circle, rgba(var(--ly-accent-rgb), 0.55), transparent 62%); animation: raf-ly-float-a 24s ease-in-out infinite alternate; }
@@ -195,7 +200,7 @@
 }
 
 /* Турбо-режим: без тяжёлых эффектов */
-.raf-turbo-noblur .raf-ly-bgimg { display: none; }
+.raf-turbo-noblur .raf-lyrics:not([data-bg="image"], [data-back="image"]) .raf-ly-bgimg { display: none; }
 .raf-turbo-noblur .raf-lyrics[data-bg="cover"] .raf-ly-bg { background: radial-gradient(120% 90% at 20% 10%, color-mix(in srgb, var(--ly-accent) 35%, transparent), transparent 60%), color-mix(in srgb, var(--ly-avg) 55%, #000); }
 .raf-turbo-noanim .raf-ly-blob { animation: none; }
 .raf-turbo-noblur .raf-ly-line.is-active { filter: none; }

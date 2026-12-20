@@ -576,7 +576,7 @@ function updatesSection(row) {
   };
   load();
   return h("section", { class: "raf-section" }, h("h2", null, "Обновления"),
-    row("Автообновление", "Модуль проверяет GitHub при входе в Windows и раз в 6 часов. Spotify не закрывается: новая версия заработает после перезапуска.", toggleBox),
+    row("Автообновление", "Проверяется при каждом запуске Spotify, при входе в Windows и раз в 6 часов. Spotify не закрывается: новая версия заработает после перезапуска.", toggleBox),
     info,
     h("div", { class: "raf-row", style: { marginTop: "10px" } }, checkBtn,
       ui.button("Все версии", () => window.open("https://github.com/Dav-Sargsyan/rafferty-spotify/releases"), { iconName: "link" })));
