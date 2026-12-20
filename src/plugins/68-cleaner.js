@@ -56,15 +56,27 @@ plugins.define({
           } catch (e) { R.toast("Не получилось: " + e.message, { kind: "err" }); del.disabled = false; armed = false; label(); }
         }, { kind: "danger", iconName: "trash" });
         const label = () => { del.lastChild.textContent = !chosen.size ? "Ничего не отмечено" : armed ? `Точно убрать ${chosen.size} из «${name}»? Нажмите ещё раз` : `Убрать отмеченные: ${chosen.size}`; };
-        const group = (title, list, rows) => list.length ? h("div", null, h("h2", { style: { fontSize: "20px", margin: "8px 0" } }, `${title}: ${list.length}`),
-          list.map((t) => {
+        const group = (title, list, rows) => {
+          if (!list.length) return null;
+          const boxes = new Map(), full = () => list.every((t) => chosen.has(t));
+          const all = ui.button("", () => {
+            const on = !full();
+            for (const t of list) { on ? chosen.add(t) : chosen.delete(t); boxes.get(t).checked = on; }
+            armed = false; label(); mark();
+          });
+          const mark = () => { all.lastChild.textContent = full() ? "Снять все" : "Выбрать все"; };
+          const body = list.map((t) => {
             const box = h("input", { type: "checkbox" });
+            boxes.set(t, box);
             box.checked = chosen.has(t);
-            box.addEventListener("change", () => { box.checked ? chosen.add(t) : chosen.delete(t); armed = false; label(); });
+            box.addEventListener("change", () => { box.checked ? chosen.add(t) : chosen.delete(t); armed = false; label(); mark(); });
             const row = h("label", { class: "raf-listrow", style: { justifyContent: "flex-start", cursor: "pointer" } }, box, h("span", { title: `${artists(t)} – ${t.name}` }, `${t.name || "Без названия"}${artists(t) ? " – " + artists(t) : ""}`));
             rows.set(t, row);
             return row;
-          })) : null;
+          });
+          mark();
+          return h("div", null, h("div", { class: "raf-row", style: { margin: "8px 0", justifyContent: "space-between" } }, h("h2", { style: { fontSize: "20px", margin: "0" } }, `${title}: ${list.length}`), all), body);
+        };
         // Недоступные: сразу ищем ту же песню в другом релизе
         const twins = new Map(), rows = new Map(), found = h("p", { class: "raf-muted" }, "Ищу замену недоступным…");
         const fix = ui.button("Заменить", async () => {

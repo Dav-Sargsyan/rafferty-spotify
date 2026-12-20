@@ -33,13 +33,15 @@ html[data-raf-skin="island"] .main-view-container__scroll-node-child > main::aft
 html[data-raf-skin="island"] #Desktop_LeftSidebar_Id img { border-radius: 12px !important; }
 /* Подложка Spotify под обложкой почти квадратная и вылезала из-под скруглённой картинки */
 html[data-raf-skin="island"] #Desktop_LeftSidebar_Id div:has(> img[data-testid="entity-image"]) { background: none !important; box-shadow: none !important; }
-html[data-raf-skin="island"] [data-testid="card-image"] { border-radius: 20px !important; }
+/* Вместе с картинкой скругляем цветную подложку Spotify под ней: иначе её углы торчат */
+html[data-raf-skin="island"] :is([data-testid="card-image"], [style*="--card-color"], div:has(> div > [data-testid="card-image"])) { border-radius: 20px !important; }
 html[data-raf-skin="island"] [data-encore-id="card"], html[data-raf-skin="island"] [data-encore-id="listRow"] { border-radius: 18px; }
 html[data-raf-skin="island"] [data-testid="tracklist-row"] { border-radius: 14px; }
 /* Соседние выделенные песни — один блок, а не стопка плашек */
 html[data-raf-skin="island"] [role="row"][aria-selected="true"] + [role="row"][aria-selected="true"] [data-testid="tracklist-row"] { border-top-left-radius: 0; border-top-right-radius: 0; }
 html[data-raf-skin="island"] [role="row"][aria-selected="true"]:has(+ [role="row"][aria-selected="true"]) [data-testid="tracklist-row"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 html[data-raf-skin="island"] [data-testid="shortcut-background"] { background: rgba(255, 255, 255, 0.1) !important; border-radius: 14px; }
+html[data-raf-skin="island"] :is([data-testid="shortcut-image"], div:has(> div > [data-testid="shortcut-image"]), div:has(> [data-testid="shortcut-image"])) { border-radius: 14px 0 0 14px !important; }
 
 /* Сам остров */
 html[data-raf-skin="island"] [data-raf-el="bar"]:not(#_) {
