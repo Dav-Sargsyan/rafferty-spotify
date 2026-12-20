@@ -190,5 +190,13 @@ player.item = () => (player.state && player.state.item) || null;
 player.toggle = () => (player.state && player.state.isPaused ? player.api.resume() : player.api.pause());
 player.next = () => player.api.skipToNext();
 player.prev = () => player.api.skipToPrevious();
+// Перемешивание и повтор переключаем родными кнопками: Spotify помнит их для каждого плейлиста отдельно
+const barButton = {
+  shuffle: () => { const b = document.querySelector('[data-testid="control-button-skip-back"]'), p = b && b.previousElementSibling; return document.querySelector('[data-testid="control-button-shuffle"]') || (p && (p.matches("button") ? p : p.querySelector("button"))); },
+  repeat: () => document.querySelector('[data-testid="control-button-repeat"]'),
+};
+player.canToggle = (what) => { const b = barButton[what](); return !b || !(b.disabled || b.getAttribute("aria-disabled") === "true"); };
+player.toggleShuffle = () => { const b = barButton.shuffle(); return b ? b.click() : player.api.setShuffle(!(player.state && player.state.shuffle)); };
+player.toggleRepeat = () => { const b = barButton.repeat(); return b ? b.click() : player.api.setRepeat((((player.state && player.state.repeat) || 0) + 1) % 3); };
 player.seek = (ms) => player.api.seekTo(Math.max(0, Math.round(ms)));
 player.artists = (item) => ((item && item.artists) || []).map((a) => a.name).join(", ");

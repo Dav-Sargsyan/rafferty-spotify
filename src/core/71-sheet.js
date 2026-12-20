@@ -31,6 +31,34 @@ R.sheet = ({ title, build, onClose, narrow = false }) => {
   return s;
 };
 
+// Плитки над медиатекой: «Моя волна», «Новинки». Стоят по порядку order
+const sideTiles = [], sideBox = h("div", { class: "raf-side" });
+let sideWatch = null;
+const mountSide = () => {
+  const grid = document.querySelector('#Desktop_LeftSidebar_Id [role="grid"]'), side = document.getElementById("Desktop_LeftSidebar_Id");
+  if (!sideTiles.length) return sideBox.remove();
+  if (!grid || !grid.parentElement) return;
+  if (grid.parentElement.previousElementSibling !== sideBox) grid.parentElement.before(sideBox);
+  if (side && (!sideWatch || sideWatch._el !== side)) {
+    if (sideWatch) sideWatch.disconnect();
+    sideWatch = new ResizeObserver(() => sideBox.classList.toggle("is-narrow", side.getBoundingClientRect().width < 140));
+    sideWatch._el = side; sideWatch.observe(side);
+  }
+};
+ui.sideTile = ({ order, icon: ic, name, title, kind = "", onOpen }) => {
+  const sub = h("div", { class: "raf-wv-sub" });
+  const el = h("div", { class: "raf-wv-tile " + kind, role: "button", tabindex: "0", title, onClick: () => onOpen() },
+    h("div", { class: "raf-wv-art" }, icon(ic, 24)),
+    h("div", { class: "raf-wv-text" }, h("div", { class: "raf-wv-title" }, name), sub));
+  el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === el) onOpen(); });
+  const t = { el, sub, order, remove: () => { const i = sideTiles.indexOf(t); if (i >= 0) sideTiles.splice(i, 1); el.remove(); mountSide(); } };
+  sideTiles.push(t); sideTiles.sort((a, b) => a.order - b.order);
+  sideBox.replaceChildren(...sideTiles.map((x) => x.el));
+  mountSide();
+  return t;
+};
+watch('#Desktop_LeftSidebar_Id [role="grid"]', mountSide);
+
 ui.loading = (text) => h("div", { class: "raf-wait", role: "status" }, h("i"), h("span", null, text));
 ui.note = (text) => h("p", { class: "raf-muted" }, text);
 ui.group = (...kids) => h("div", { class: "raf-group" }, kids);

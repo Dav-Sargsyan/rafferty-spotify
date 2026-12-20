@@ -4,7 +4,7 @@
 plugins.define({
   id: "cleaner",
   name: "Чистка плейлистов",
-  category: "tools",
+  category: "lists",
   icon: "broom",
   description: "Находит в плейлистах повторы и недоступные песни. Недоступные меняет на те же песни из другого релиза, а что удалить, решаете вы.",
   settings: [],

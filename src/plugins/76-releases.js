@@ -49,7 +49,7 @@ plugins.define({
       for (const x of list) { const d = (today - time(x)) / DAY; out[d <= 1 ? 0 : d <= 7 ? 1 : d <= 31 ? 2 : 3][1].push(x); }
       return out.filter((g) => g[1].length);
     };
-    this.panel = () => {
+    const freshBody = (close) => {
       let list = null, show = ctx.get("kind") || "all";
       const box = h("div", { class: "raf-stack raf-fresh" }), wait = ui.loading("Смотрю, что нового…");
       const chips = ui.chips(KINDS, show, (k) => { show = k; ctx.set("kind", k); draw(); });
@@ -63,14 +63,29 @@ plugins.define({
         const part = list.filter((x) => show === "all" || kind(x) === show || (show === "album" && kind(x) === "comp"));
         const head = h("div", { class: "raf-row raf-fresh-top" }, chips, h("span", { class: "raf-grow" }), ui.button("Обновить", () => get(true), { iconName: "refresh" }));
         if (!part.length) return box.replaceChildren(head, ui.note(list.length ? "Такого за последние месяцы не выходило." : "Пока пусто. Подпишитесь на исполнителей или послушайте любимых: их новые релизы появятся здесь."));
-        box.replaceChildren(head, ...groups(part).map(([t, l]) => h("section", null, h("h2", { class: "raf-h" }, t), h("div", { class: "raf-rels" }, l.map((x) => ui.release(x, { sub: `${x.artists.map((a) => a.name).join(", ")}, ${ui.relType(x.type)}`, onOpen: () => hub.close() }))))));
+        box.replaceChildren(head, ...groups(part).map(([t, l]) => h("section", null, h("h2", { class: "raf-h" }, t), h("div", { class: "raf-rels" }, l.map((x) => ui.release(x, { sub: `${x.artists.map((a) => a.name).join(", ")}, ${ui.relType(x.type)}`, onOpen: close }))))));
       };
       get(false);
       return box;
     };
     ctx.css(`.raf-fresh { gap: 34px !important; }
 .raf-fresh section .raf-h { margin-bottom: 20px; }`);
-    ctx.hotkey("ctrl+shift+n", () => hub.open("fresh"), "Новинки");
+    let sheet = null;
+    const openFresh = () => {
+      if (sheet && sheet.open) return sheet.close();
+      sheet = R.sheet({ title: "Новинки", build: (body, s) => body.append(freshBody(() => { s.close(); hub.close(); })), onClose: () => paintTile() });
+    };
+    ctx.hotkey("ctrl+shift+n", openFresh, "Новинки");
+    const side = ui.sideTile({ order: 2, icon: "fresh", kind: "is-fresh", name: "Новинки", title: "Новинки (Ctrl+Shift+N)", onOpen: openFresh });
+    // Сколько вышло за неделю, берём из прошлой загрузки: ради подписи в сеть не ходим
+    const paintTile = async () => {
+      side.sub.textContent = "От ваших исполнителей";
+      const c = await store.get("releases").catch(() => null), n = c && c.list ? c.list.filter((x) => time(x) > Date.now() - 7 * DAY).length : 0;
+      if (n) side.sub.textContent = `${n} ${plural(n, "релиз", "релиза", "релизов")} за неделю`;
+    };
+    paintTile();
+    ctx.onStop(() => { side.remove(); if (sheet) sheet.close(); });
+    this.panel = () => h("div", { class: "raf-row" }, ui.button("Открыть новинки", openFresh, { kind: "primary" }));
 
     // ---------- Дискография ----------
     const tracksOf = async (list, say) => {

@@ -5,7 +5,7 @@
 plugins.define({
   id: "import",
   name: "Перенос плейлистов",
-  category: "tools",
+  category: "lists",
   icon: "import",
   tags: ["импорт", "яндекс", "vk", "перенос", "плейлист"],
   description: "Переносит плейлисты в Spotify: из Яндекс Музыки по ссылке, из VK, Apple Music и YouTube Music по списку песен.",

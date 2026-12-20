@@ -146,11 +146,21 @@ plugins.define({
           row("8D-звук", "Звук медленно ходит вокруг головы. Слушать в наушниках", ui.toggle(v.d8, (d8) => patch({ d8, on: true }), "8D")),
           row("Скорость 8D", null, ui.slider({ min: 2, max: 30, step: 1, value: Math.round(v.d8s * 100), format: (x) => (x / 100).toFixed(2) + " Гц", onInput: (x) => patch({ d8s: x / 100 }) }))),
         h("div", { class: "raf-eq-fx" }, row("Свои настройки для каждого устройства", dev && dev.name ? `Сейчас: ${dev.name}` : "Колонки и наушники запоминаются отдельно", ui.toggle(ctx.get("byDevice") !== false, (on) => { ctx.set("byDevice", on); keep(); }, "Свои настройки для каждого устройства")),
-          row("Звук под наушники", "Выправить звук по замерам вашей модели", ui.button("Выбрать модель", () => { selectedPlugin = "headphones"; hub.tab = "market"; hub.render(); }))),
+          row("Звук под наушники", "Выправить звук по замерам вашей модели", ui.button("Выбрать модель", () => hub.selectPlugin("headphones")))),
         h("div", { class: "raf-row" }, ui.button("Сбросить всё", () => { patch({ bands: EQ_PRESETS[0][1].slice(), preset: "Ровно", bass: 0, rev: 0, d8: false }); rerender(); })));
       paintStatus();
       return root;
     };
+
+    const eqBtn = h("button", { class: "raf-np-btn raf-eq-btn", "aria-label": "Эквалайзер включён", title: "Эквалайзер включён (Ctrl+Shift+E)", onClick: () => hub.open("sound") }, icon("eq", 18));
+    const mountEq = () => {
+      const rep = document.querySelector('[data-testid="control-button-repeat"]');
+      if (!rep || !val().on) return eqBtn.remove();
+      if (rep.nextElementSibling !== eqBtn) rep.after(eqBtn);
+    };
+    ctx.watch('[data-testid="control-button-repeat"]', mountEq);
+    ctx.onSetting("on", mountEq);
+    ctx.onStop(() => eqBtn.remove());
 
     ctx.hotkey("ctrl+shift+e", () => hub.open("sound"), "Эквалайзер");
     R.eq = { set: patch, get: val };

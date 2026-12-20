@@ -547,26 +547,6 @@ plugins.define({
 
     // ---------- Внешний вид ----------
     ctx.css(`
-.raf-wv-tile { display: flex; align-items: center; gap: 12px; margin: 4px 8px 6px; padding: 8px; border-radius: 8px; cursor: pointer; position: relative; transition: background-color .15s; }
-.raf-wv-tile:hover { background: rgba(255,255,255,.07); }
-.raf-wv-art { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 6px; display: grid; place-items: center; color: #fff; position: relative; overflow: hidden;
-  background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.35), transparent 45%), linear-gradient(135deg, var(--raf-accent, #a78bfa), #3b1d6e 70%, #0d0b18); }
-.raf-wv-art::after { content: ""; position: absolute; inset: -40%; background: conic-gradient(from 0deg, transparent, rgba(255,255,255,.22), transparent 40%); opacity: 0; }
-.raf-wv-tile.is-on .raf-wv-art::after { opacity: 1; animation: raf-wv-spin 4s linear infinite; }
-html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; }
-.raf-wv-art .raf-icon { position: relative; z-index: 1; filter: drop-shadow(0 1px 4px rgba(0,0,0,.4)); }
-.raf-wv-text { min-width: 0; display: grid; gap: 2px; padding-right: 40px; }
-.raf-wv-title { font: 700 15px var(--raf-font); color: #fff; }
-.raf-wv-tile.is-on .raf-wv-title { color: var(--raf-accent, #a78bfa); }
-.raf-wv-sub { font: 500 13px var(--raf-font); color: rgba(255,255,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.raf-wv-play { position: absolute; right: 10px; width: 32px; height: 32px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
-  background: var(--raf-accent, #a78bfa); color: var(--raf-on-accent, #000); opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; }
-.raf-wv-tile:hover .raf-wv-play, .raf-wv-tile.is-on .raf-wv-play { opacity: 1; transform: none; }
-.raf-wv-play svg { fill: currentColor; }
-.raf-wv-tile.is-narrow { justify-content: center; margin: 4px 0 6px; padding: 8px 0; }
-.raf-wv-tile.is-narrow .raf-wv-text, .raf-wv-tile.is-narrow .raf-wv-play { display: none; }
-@keyframes raf-wv-spin { to { transform: rotate(1turn); } }
-
 .raf-wv-modal { position: fixed; inset: 0; z-index: 9990; display: grid; place-items: center; background: rgba(0,0,0,.55); backdrop-filter: blur(6px); opacity: 0; transition: opacity .2s; }
 .raf-wv-modal.raf-in { opacity: 1; }
 .raf-wv-card { width: min(620px, 94vw); max-height: 90vh; overflow-y: auto; border-radius: 20px; background: #121019; border: 1px solid rgba(255,255,255,.08);
@@ -619,13 +599,10 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
     const glyph = (el, size) => { el.innerHTML = (w.on ? PAUSE : PLAY).replace(/SZ/g, size); };
 
     // Плитка над списком плейлистов
-    const tileSub = h("div", { class: "raf-wv-sub" });
     const tilePlay = h("button", { class: "raf-wv-play", "aria-label": "Запустить или остановить волну", onClick: (e) => { e.stopPropagation(); toggle(); } });
-    const tile = h("div", { class: "raf-wv-tile", role: "button", tabindex: "0", title: "Моя волна (Ctrl+Shift+W)", onClick: () => openPanel() },
-      h("div", { class: "raf-wv-art" }, icon("wave", 24)),
-      h("div", { class: "raf-wv-text" }, h("div", { class: "raf-wv-title" }, "Моя волна"), tileSub),
-      tilePlay);
-    tile.addEventListener("keydown", (e) => { if (e.key === "Enter") openPanel(); });
+    const side = ui.sideTile({ order: 1, icon: "wave", name: "Моя волна", title: "Моя волна (Ctrl+Shift+W)", onOpen: () => openPanel() });
+    const tile = side.el, tileSub = side.sub;
+    tile.append(tilePlay);
     const paintTile = () => {
       tile.classList.toggle("is-on", w.on);
       tileSub.textContent = w.busy ? "Подбираю…" : w.on ? why() || w.label : "Музыка под ваш вкус";
@@ -634,21 +611,7 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
     };
     listeners.add(paintTile);
     paintTile();
-    let ro = null;
-    const mountTile = () => {
-      const grid = document.querySelector('#Desktop_LeftSidebar_Id [role="grid"]');
-      if (!grid || !grid.parentElement) return;
-      const anchor = grid.parentElement;
-      if (anchor.previousElementSibling !== tile) anchor.before(tile);
-      const side = document.getElementById("Desktop_LeftSidebar_Id");
-      if (side && (!ro || ro._el !== side)) {
-        if (ro) ro.disconnect();
-        ro = new ResizeObserver(() => tile.classList.toggle("is-narrow", side.getBoundingClientRect().width < 140));
-        ro._el = side; ro.observe(side);
-      }
-    };
-    ctx.watch('#Desktop_LeftSidebar_Id [role="grid"]', mountTile);
-    ctx.onStop(() => { stop(); tile.remove(); if (ro) ro.disconnect(); closePanel(); });
+    ctx.onStop(() => { stop(); side.remove(); closePanel(); });
 
     // Панель волны
     let modal = null;
@@ -773,7 +736,7 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
       for (const k in saved) ctx.set(k, saved[k]);
       await sleep(300);
       const r = tile.getBoundingClientRect();
-      res.tile = { mounted: tile.isConnected, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), narrow: tile.classList.contains("is-narrow") };
+      res.tile = { mounted: tile.isConnected, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), narrow: tile.parentElement.classList.contains("is-narrow") };
       openPanel(); await sleep(400);
       const cr = modal && modal.querySelector(".raf-wv-card").getBoundingClientRect();
       res.panel = cr ? { w: Math.round(cr.width), h: Math.round(cr.height), chips: modal.querySelectorAll(".raf-wv-chip").length } : null;

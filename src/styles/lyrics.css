@@ -98,10 +98,16 @@
 .raf-ly-wavefill-in { position: absolute; inset: 0; transform: translateX(100%); will-change: transform; filter: drop-shadow(0 0 6px rgba(var(--ly-accent-rgb, 255, 255, 255), 0.55)); }
 .raf-ly-bar.has-wave:hover .raf-ly-wavefill-in { filter: drop-shadow(0 0 10px rgba(var(--ly-accent-rgb, 255, 255, 255), 0.9)); }
 .raf-ly-times { display: flex; justify-content: space-between; margin-top: 8px; font: 600 12px var(--raf-font); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.55); }
-.raf-ly-controls { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.raf-ly-controls { display: flex; align-items: center; justify-content: center; gap: clamp(4px, 1.1vw, 18px); }
 .raf-ly-ctl { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: rgba(255, 255, 255, 0.8); cursor: pointer; transition: transform 0.15s, color 0.15s; }
 .raf-ly-ctl:hover { color: #fff; transform: scale(1.08); }
 .raf-ly-ctl:active { transform: scale(0.95); }
+.raf-ly-mode { position: relative; width: 40px; height: 40px; color: rgba(255, 255, 255, 0.55); }
+.raf-ly-mode.is-on { color: #fff; }
+.raf-ly-mode.is-on::after { content: ""; position: absolute; bottom: 2px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+.raf-ly-mode.is-one::before { content: "1"; position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; border-radius: 7px; background: #fff; color: #000; font: 700 10px/14px var(--raf-font); text-align: center; }
+.raf-ly-mode:disabled { opacity: 0.35; cursor: default; transform: none; }
+.raf-ly-ctl { flex: none; }
 .raf-ly-play { width: 62px; height: 62px; background: #fff; color: #000; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
 .raf-ly-play:hover { color: #000; }
 .raf-ly-play .raf-icon { fill: currentColor; }
@@ -236,7 +242,7 @@
 .raf-ly-volpct { min-width: 38px; text-align: right; font: 600 12px var(--raf-font); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.55); }
 
 /* ===== Редактор вида ===== */
-.raf-ly-editbtn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font: 700 13px var(--raf-font); cursor: pointer; }
+.raf-ly-editbtn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font: 700 13px var(--raf-font); white-space: nowrap; cursor: pointer; }
 .raf-ly-editbtn:hover { background: rgba(255, 255, 255, 0.2); }
 .raf-lyrics.editing .raf-ly-editbtn { visibility: hidden; }
 .raf-ly-coverbox { position: relative; width: calc(100% * var(--ly-cover, 1)); align-self: center; line-height: 0; }
@@ -245,9 +251,9 @@
 .raf-lyrics.editing .raf-ly-grip { display: block; }
 
 /* Сверху — тот же экран, но уменьшенный, снизу — док */
-.raf-lyrics { --ed-h: 246px; }
+.raf-lyrics { --ed-h: 280px; }
 .raf-lyrics.editing .raf-ly-body { bottom: var(--ed-h); zoom: 0.74; inset: 86px 0 calc(var(--ed-h) / 0.74) 0; cursor: pointer; }
-.raf-lyrics.editing .raf-ly-body .raf-ly-pad { height: 30vh; }
+.raf-lyrics.editing:not([data-scene="stage"]) .raf-ly-body .raf-ly-pad { height: 30vh; }
 .raf-ed-frame { position: absolute; z-index: 4; border: 2px dashed #ffb13b; border-radius: 10px; pointer-events: none; opacity: 0; transition: left 0.18s, top 0.18s, width 0.18s, height 0.18s, opacity 0.15s; }
 .raf-lyrics.editing .raf-ed-frame.is-on { opacity: 1; }
 .raf-ed-frame::after { content: attr(data-name); position: absolute; right: 12px; top: 10px; padding: 4px 12px; border-radius: 999px; background: #ffb13b; color: #2a1800; font: 700 13px var(--raf-font); }

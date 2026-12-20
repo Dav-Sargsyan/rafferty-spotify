@@ -42,6 +42,28 @@ lib.create = async (name, uris) => {
   return uri;
 };
 lib.remove = async (uri, items) => { for (let i = 0; i < items.length; i += 100) await R.svc("PlaylistAPI").remove(uri, items.slice(i, i + 100).map((t) => ({ uri: t.uri, uid: t.uid }))); };
+// Адрес песни в разметке не написан, берём его из данных, по которым Spotify нарисовал строку
+lib.rowUri = (row) => {
+  const k = Object.keys(row).find((x) => x.startsWith("__reactFiber$"));
+  for (let f = k && row[k], i = 0; f && i < 14; f = f.return, i++) {
+    const p = f.memoizedProps;
+    if (!p || typeof p !== "object") continue;
+    for (const v of [p.uri, p.item && p.item.uri, p.track && p.track.uri, p.data && p.data.uri]) if (typeof v === "string" && v.startsWith("spotify:track:")) return v;
+  }
+  return null;
+};
+// Добавить песни, которых там ещё нет. Возвращает, сколько добавлено
+lib.addNew = async (uri, uris) => {
+  const have = new Set((await lib.tracks(uri)).map((t) => t.uri)), list = [...new Set(uris)].filter((u) => !have.has(u));
+  for (let i = 0; i < list.length; i += 100) await R.svc("PlaylistAPI").add(uri, list.slice(i, i + 100), { after: "end" });
+  return list.length;
+};
+lib.likeNew = async (uris) => {
+  const api = R.svc("LibraryAPI"), all = [...new Set(uris)], list = [];
+  for (let i = 0; i < all.length; i += 50) { const p = all.slice(i, i + 50), has = [].concat(await api.contains(...p)); p.forEach((u, k) => { if (!has[k]) list.push(u); }); }
+  for (let i = 0; i < list.length; i += 50) await api.add({ uris: list.slice(i, i + 50) });
+  return list.length;
+};
 // Плейлист, страница которого открыта
 lib.here = () => { const m = /^\/playlist\/(\w+)/.exec((R.platform.getHistory().location || {}).pathname || ""); return m ? "spotify:playlist:" + m[1] : null; };
 // Все свои плейлисты разом: для копий и отметок «уже в плейлистах». Держим 10 минут или до правки.

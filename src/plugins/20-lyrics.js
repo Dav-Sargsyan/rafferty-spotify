@@ -99,9 +99,9 @@ function getLyrics(item, durationMs) {
   return p;
 }
 
-// Волна громкости из анализа трека Spotify
+// Анализ трека от Spotify: громкость и ноты по кусочкам в доли секунды. Из него волна и полоски звука
 const waveCache = new Map();
-function getWave(item, n = 110) {
+function getAnalysis(item) {
   const id = item && item.uri && item.uri.split(":")[2];
   if (!id || !item.uri.startsWith("spotify:track:")) return Promise.reject(new Error("не трек"));
   if (waveCache.has(id)) return waveCache.get(id);
@@ -112,20 +112,20 @@ function getWave(item, n = 110) {
     const segs = j.segments || [];
     const dur = (j.track && j.track.duration) || (segs.length && segs[segs.length - 1].start + segs[segs.length - 1].duration);
     if (!segs.length || !dur) throw new Error("пустой анализ");
-    const db = new Array(n).fill(-60);
-    for (const s of segs) {
-      const a = Math.min(n - 1, Math.floor((s.start / dur) * n));
-      const b = Math.min(n - 1, Math.floor(((s.start + s.duration) / dur) * n));
-      for (let i = a; i <= b; i++) db[i] = Math.max(db[i], s.loudness_max);
-    }
-    const amp = db.map((d) => Math.pow(10, d / 20));
-    const max = Math.max(...amp) || 1;
-    return amp.map((v) => Math.max(0.06, Math.pow(v / max, 1.6)));
+    // l — громкость 0..1, p — сила пяти групп нот
+    return { dur, segs: segs.map((s) => ({ t: s.start, d: s.duration, db: s.loudness_max, l: Math.pow(10, s.loudness_max / 28), p: [0, 1, 2, 3, 4].map((k) => { const q = s.pitches || []; return Math.max(q[k * 2] || 0, q[k * 2 + 1] || 0); }) })) };
   })();
   waveCache.set(id, p);
   p.catch(() => setTimeout(() => waveCache.delete(id), 60000));
-  if (waveCache.size > 40) waveCache.delete(waveCache.keys().next().value);
+  if (waveCache.size > 12) waveCache.delete(waveCache.keys().next().value);
   return p;
+}
+// Волна громкости всей песни, n столбиков
+async function getWave(item, n = 110) {
+  const { dur, segs } = await getAnalysis(item), db = new Array(n).fill(-60);
+  for (const s of segs) for (let i = Math.min(n - 1, Math.floor((s.t / dur) * n)), b = Math.min(n - 1, Math.floor(((s.t + s.d) / dur) * n)); i <= b; i++) db[i] = Math.max(db[i], s.db);
+  const amp = db.map((d) => Math.pow(10, d / 20)), max = Math.max(...amp) || 1;
+  return amp.map((v) => Math.max(0.06, Math.pow(v / max, 1.6)));
 }
 
 const fmtTime = (ms) => {
@@ -152,7 +152,13 @@ plugins.define({
     { key: "transWeb", type: "toggle", label: "Переводить через MyMemory", default: false, hint: "Когда у Spotify перевода нет. Текст песни отправляется на сервер MyMemory, бесплатно примерно две-три песни в день. Готовые переводы хранятся на компьютере" },
     { key: "say", type: "toggle", label: "Произношение латиницей", default: false, hint: "Для корейских, японских и других песен не на латинице и кириллице" },
     // ----- Оформление -----
-    { key: "font", type: "select", label: "Шрифт текста", default: "", options: [{ value: "", label: "Как в Spotify" }, { value: "Segoe UI Variable Display", label: "Segoe UI" }, { value: "Bahnschrift", label: "Bahnschrift" }, { value: "Trebuchet MS", label: "Trebuchet" }, { value: "Georgia", label: "Georgia (с засечками)" }, { value: "Gabriola", label: "Gabriola (рукописный)" }, { value: "Consolas", label: "Consolas (моноширинный)" }], hidden: true },
+    { key: "scene", type: "select", label: "Вид экрана", default: "", options: [{ value: "", label: "Обычный" }, { value: "stage", label: "Сцена" }], hidden: true },
+    ...Object.entries({ card: "Карточка", back: "Фон сцены", lay: "Строки", anim: "Появление слов", fx: "Частицы", tone: "Цвета" }).map(([key, label]) => ({ key, type: "select", label, default: STAGE_OPTIONS[key][0][0], options: STAGE_OPTIONS[key].map(([value, l]) => ({ value, label: l })), hidden: true })),
+    { key: "italic", type: "toggle", label: "Курсив", default: false, hidden: true },
+    { key: "lower", type: "toggle", label: "строчными буквами", default: false, hidden: true },
+    { key: "keyWord", type: "toggle", label: "Выделять главное слово строки", default: true, hidden: true },
+    { key: "tilt", type: "slider", label: "Наклон текста", min: 0, max: 150, step: 10, default: 100, format: (v) => (v ? v + "%" : "нет"), hidden: true },
+    { key: "font", type: "select", label: "Шрифт текста", default: "", options: [{ value: "", label: "Как в Spotify" }, { value: "Segoe UI Variable Display", label: "Segoe новый" }, { value: "Segoe UI", label: "Segoe UI" }, { value: "Bahnschrift", label: "Bahnschrift" }, { value: "Trebuchet MS", label: "Trebuchet" }, { value: "Georgia", label: "Georgia (с засечками)" }, { value: "Gabriola", label: "Gabriola (рукописный)" }, { value: "Consolas", label: "Consolas (моноширинный)" }, { value: "Impact", label: "Impact" }, { value: "Constantia", label: "Constantia" }, { value: "Segoe Script", label: "Segoe Script" }], hidden: true },
     { key: "weight", type: "select", label: "Жирность", default: "700", options: [{ value: "400", label: "Обычный" }, { value: "600", label: "Полужирный" }, { value: "700", label: "Жирный" }, { value: "800", label: "Очень жирный" }], hidden: true },
     { key: "upper", type: "toggle", label: "ЗАГЛАВНЫМИ БУКВАМИ", default: false, hidden: true },
     { key: "lineHeight", type: "slider", label: "Межстрочный интервал", min: 100, max: 180, step: 5, default: 125, format: (v) => (v / 100).toFixed(2), hidden: true },
@@ -187,6 +193,8 @@ plugins.define({
 
     const offset = () => ctx.get("offset");
     const pos = () => player.position() + offset();
+    const stage = lyricStage(ctx, { root: () => root, data: () => data, pos, editing: () => ed.on && ed.tab, loading: () => !!root && root.classList.contains("is-loading"), browsing: () => performance.now() < manualUntil });
+    const anchor = () => stage.anchor();   // на какой высоте держим текущую строку
 
     // ---------- Разметка ----------
     const build = () => {
@@ -211,7 +219,7 @@ plugins.define({
         h("button", { class: "raf-ly-volicon", "aria-label": "Без звука", onClick: () => { const v = Number(els.vol.value) > 0 ? 0 : (els.lastVol || 0.5); if (v === 0) els.lastVol = Number(els.vol.value) / 100; paintVol(v); pb && pb.setVolume(v); } }, icon("volume", 18)),
         els.vol, els.volPct);
       els.volRow.addEventListener("mouseenter", els.syncVol);
-      els.scroller = h("main", { class: "raf-ly-scroller" }, els.lines);
+      els.scroller = h("main", { class: "raf-ly-scroller" }, h("div", { class: "raf-ly-tilt" }, els.lines));
       els.status = h("div", { class: "raf-ly-status" });
       els.source = h("span", { class: "raf-ly-source" });
 
@@ -226,7 +234,7 @@ plugins.define({
       } }, els.bar, els.waveBack, els.waveFill));
 
       root = h("div", { class: "raf-lyrics", role: "dialog", "aria-label": "Текст песни" },
-        h("div", { class: "raf-ly-bg" }, els.bgImg, h("div", { class: "raf-ly-blob raf-ly-blob-a" }), h("div", { class: "raf-ly-blob raf-ly-blob-b" }), h("div", { class: "raf-ly-shade" })),
+        h("div", { class: "raf-ly-bg" }, els.bgImg, h("div", { class: "raf-ly-blob raf-ly-blob-a" }), h("div", { class: "raf-ly-blob raf-ly-blob-b" }), stage.back, h("div", { class: "raf-ly-shade" })),
         h("header", { class: "raf-ly-top" },
           h("span", { class: "raf-wordmark raf-ly-mark" }, "rafferty"),
           els.source,
@@ -242,21 +250,27 @@ plugins.define({
             h("div", { class: "raf-ly-progress" }, progress, h("div", { class: "raf-ly-times" }, els.cur, els.dur)),
             els.volRow,
             h("div", { class: "raf-ly-controls" },
+              (els.shuffle = h("button", { class: "raf-ly-ctl raf-ly-mode", onClick: () => player.toggleShuffle() }, icon("shuffle", 20))),
               h("button", { class: "raf-ly-ctl", "aria-label": "Предыдущий", onClick: () => player.prev() }, icon("prev", 22)),
               els.playBtn,
-              h("button", { class: "raf-ly-ctl", "aria-label": "Следующий", onClick: () => player.next() }, icon("next", 22))))),
+              h("button", { class: "raf-ly-ctl", "aria-label": "Следующий", onClick: () => player.next() }, icon("next", 22)),
+              (els.repeat = h("button", { class: "raf-ly-ctl raf-ly-mode", onClick: () => player.toggleRepeat() }, icon("repeat", 20)))))),
           els.scroller,
-          els.status));
+          els.status,
+          stage.el),
+        stage.strip);
+      root.addEventListener("pointermove", stage.wake, { passive: true });
 
       els.scroller.addEventListener("wheel", (e) => {
         if (!data || !data.synced) return;
         manualUntil = performance.now() + 2500;
         // Дальше первой и последней строки не уезжаем
-        const line = lines[Math.max(0, active)], base = line ? line.offsetTop + line.offsetHeight / 2 - els.scroller.clientHeight * 0.4 : 0;
-        manualOffset = clamp(manualOffset + e.deltaY, -Math.max(0, base), Math.max(0, els.lines.scrollHeight - els.scroller.clientHeight * 0.6 - base));
+        const line = lines[Math.max(0, active)], base = line ? line.offsetTop + line.offsetHeight / 2 - els.scroller.clientHeight * anchor() : 0;
+        manualOffset = clamp(manualOffset + e.deltaY, -Math.max(0, base), Math.max(0, els.lines.scrollHeight - els.scroller.clientHeight * (1 - anchor()) - base));
+        root.classList.add("is-browsing"); stage.paint();
         applyScroll(false);
         clearTimeout(els.manualTimer);
-        els.manualTimer = setTimeout(() => { manualOffset = 0; applyScroll(true); }, 2600);
+        els.manualTimer = setTimeout(() => { manualOffset = 0; applyScroll(true); if (root) { root.classList.remove("is-browsing"); stage.paint(); } }, 2600);
       }, { passive: true });
       els.lines.addEventListener("click", (e) => {
         const line = e.target.closest(".raf-ly-line");
@@ -264,6 +278,7 @@ plugins.define({
         const t = data.synced[Number(line.dataset.i)].t - offset();
         manualOffset = 0;
         manualUntil = 0;
+        root.classList.remove("is-browsing");
         player.seek(t + 10);
       });
       wireEditing();
@@ -274,7 +289,7 @@ plugins.define({
       const st = root.style;
       st.setProperty("--ly-size", ctx.get("fontSize") + "px");
       const font = ctx.get("font");
-      font ? st.setProperty("--ly-font", `"${font}", var(--raf-font)`) : st.removeProperty("--ly-font");
+      font ? st.setProperty("--ly-font", `"${font}", ${/^Segoe UI/.test(font) ? '"Segoe UI Variable", "Segoe UI", ' : ""}var(--raf-font)`) : st.removeProperty("--ly-font");
       st.setProperty("--ly-weight", ctx.get("weight"));
       st.setProperty("--ly-lh", ctx.get("lineHeight") / 100);
       st.setProperty("--ly-gap", ctx.get("gap") / 100);
@@ -290,19 +305,42 @@ plugins.define({
       root.classList.toggle("no-volume", !ctx.get("volume"));
       root.dataset.align = ctx.get("align");
       root.dataset.bg = ctx.get("background");
-      root.classList.toggle("no-info", !ctx.get("showInfo"));
+      root.dataset.scene = ctx.get("scene") || "none";
+      stage.attrs(root);
+      root.classList.toggle("is-italic", ctx.get("italic"));
+      root.classList.toggle("is-lower", ctx.get("lower") && !ctx.get("upper"));
+      st.setProperty("--lp-tilt", ctx.get("tilt") / 100);
+      root.classList.toggle("no-info", !ctx.get("showInfo") || stage.on());
       root.classList.toggle("no-blur", !ctx.get("blurFar") || document.documentElement.classList.contains("raf-turbo-noblur"));
     };
-    const LAYOUT = ["fontSize", "align", "font", "weight", "upper", "lineHeight", "gap", "side", "coverSize"];
+    const LAYOUT = ["italic", "lower", "fontSize", "align", "font", "weight", "upper", "lineHeight", "gap", "side", "coverSize"];
     ["background", "showInfo", "blurFar", "activeColor", "dim", "glow", "fill", "volume", "bgBlur", "shade", ...LAYOUT].forEach((k) =>
       ctx.onSetting(k, () => { applyOptions(); if (LAYOUT.includes(k) || k === "showInfo") requestAnimationFrame(() => { applyScroll(false); drawWave(); frameForTab(); if (k === "showInfo") paintProgress(); }); }));
+    // Вид «Плеер» рисует строки по словам, поэтому при переключении собираем их заново
+    // Готовый вид меняет десяток настроек разом: пересобираем один раз, после последней
+    let stageT = 0, stageFull = false;
+    const restage = (full) => {
+      stageFull ||= full; clearTimeout(stageT);
+      stageT = setTimeout(() => {
+        const all = stageFull; stageFull = false;
+        if (!root) return;
+        applyOptions();
+        if (all) { stage.reset(); stage.restage(); stage.start(); stage.song(player.item(), true); paintBg(); }
+        if (data && (data.synced || data.plain)) renderLines(); else showSample();
+        paintProgress();
+        requestAnimationFrame(() => applyScroll(false));
+      }, 20);
+    };
+    STAGE_KEYS.forEach((k) => ctx.onSetting(k, () => restage(k !== "lay" && k !== "anim")));
+    ["keyWord", "tilt"].forEach((k) => ctx.onSetting(k, () => restage(false)));
+    ["font", "weight", "upper", "lower", "italic", "fontSize"].forEach((k) => ctx.onSetting(k, () => { if (stage.on() && ctx.get("lay") === "big") restage(false); }));
     ctx.onSetting("progress", () => { applyOptions(); if (root) loadWave(player.item()); });
     ctx.onSetting("offset", () => { sync(true); paintTap(); });
 
     // Фон-обложка: размывается один раз на песню
     const paintBg = async () => {
       const cv = els.bgImg, url = els.cover.src, blur = ctx.get("bgBlur");
-      if (!root || !url || ctx.get("background") !== "cover") return;
+      if (!root || !url || (stage.on() ? ctx.get("back") : ctx.get("background")) !== "cover") return;
       const soft = h("canvas");
       try { await R.softCover(url, soft, { blur, size: Math.max(innerWidth, innerHeight) * 1.3 }); } catch { return; }
       if (!root || els.bgImg !== cv || els.cover.src !== url || ctx.get("bgBlur") !== blur) return;
@@ -331,6 +369,8 @@ plugins.define({
         }).catch(() => {});
       }
 
+      stage.song(item);
+
       const uri = item.uri;
       loadingUri = uri;
       loadWave(item);
@@ -344,6 +384,7 @@ plugins.define({
       if (!root || loadingUri !== uri) return;
       data = res;
       renderLines();
+      stage.paint();
 
       // Заранее грузим текст следующего трека
       const next = player.state && player.state.nextItems && player.state.nextItems[0];
@@ -362,6 +403,19 @@ plugins.define({
       ["Кино", look({ font: "Georgia", weight: "600", align: "center", showInfo: false, fontSize: 38, bgBlur: 10, gap: 34, dim: 18, glow: false, fill: false })],
       ["Минимум", look({ fontSize: 34, weight: "400", background: "solid", showInfo: false, align: "center", glow: false, blurFar: false, fill: false, dim: 24 })],
       ["Машинка", look({ font: "Consolas", fontSize: 30, weight: "400", background: "solid", side: "right", coverSize: 70, gap: 14, glow: false, blurFar: false, dim: 40, activeColor: "accent" })],
+    ];
+    const scene = (over) => look({ scene: "stage", font: "Segoe UI", weight: "700", fontSize: 64, lineHeight: 115, gap: 22, ...over });
+    const SCENES = [
+      ["Плеер", scene({})],
+      ["Винил", scene({ card: "vinyl", back: "cover", font: "", weight: "800", lay: "center", anim: "rise", tilt: 30 })],
+      ["Кассета", scene({ card: "cassette", back: "smoke", font: "Consolas", fontSize: 54, anim: "type", tilt: 50, tone: "amber" })],
+      ["Полароид", scene({ card: "photo", back: "paper", font: "Segoe Script", lay: "center", anim: "fade", fx: "none", tilt: 30, glow: false })],
+      ["Караоке", scene({ card: "mini", back: "cover", font: "", weight: "800", lay: "center", anim: "karaoke", tilt: 0, fx: "none" })],
+      ["Афиша", scene({ card: "none", back: "solid", font: "Impact", weight: "400", lay: "big", upper: true, anim: "zoom", fx: "none", tilt: 20, glow: false })],
+      ["Зима", scene({ font: "Georgia", fontSize: 60, fx: "snow", tilt: 60, tone: "snow" })],
+      ["Дождь", scene({ card: "mini", back: "smoke", font: "Constantia", italic: true, weight: "400", fontSize: 68, lower: true, fx: "rain", tilt: 60, tone: "rain" })],
+      ["Тихо", scene({ card: "none", back: "solid", font: "Georgia", fontSize: 50, lower: true, lay: "center", anim: "fade", fx: "none", tilt: 0, glow: false })],
+      ["Обложка", scene({ back: "cover", lay: "bottom", fontSize: 42, anim: "karaoke", tilt: 50 })],
     ];
     const ED_TABS = [["presets", "Готовые виды"], ["text", "Шрифт"], ["place", "Размер и место"], ["lines", "Подсветка строк"], ["cover", "Обложка и плеер"], ["bg", "Фон"], ["sub", "Перевод"], ["sync", "Совпадение с голосом"]];
     const FRAME_OF = { text: "text", place: "text", lines: "text", cover: "cover", bg: "bg", sync: "text", sub: "text" };
@@ -385,6 +439,7 @@ plugins.define({
     // Рамка: показывает на экране, что именно сейчас меняется
     const frameRect = (name) => {
       if (name === "text") return els.scroller.getBoundingClientRect();
+      if (name === "cover" && stage.on()) return stage.el.getBoundingClientRect();
       if (name === "cover") return els.info.offsetWidth ? els.info.getBoundingClientRect() : null;
       return name === "bg" ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight - els.dock.offsetHeight } : null;
     };
@@ -409,12 +464,22 @@ plugins.define({
       return group(cap || d.label, ui.slider({ min: d.min, max: d.max, step: d.step, value: ctx.get(key), format: d.format, onInput: (v) => setOpt(key, v) }));
     };
     const flip = (key, label) => h("label", { class: "raf-ed-flip" }, ui.toggle(ctx.get(key), (v) => { setOpt(key, v); paintDock(); }, label), h("span", null, label));
+    const words = (key) => h("div", { class: "raf-ed-words" }, STAGE_OPTIONS[key].map(([v, label]) => h("button", { class: "raf-ed-word" + (ctx.get(key) === v ? " is-active" : ""), "aria-pressed": String(ctx.get(key) === v), onClick: () => { setOpt(key, v); paintDock(); } }, label)));
     const flips = (...list) => h("div", { class: "raf-ed-flips" }, list);
 
     // Мини-экран для готового вида
     const preview = (v) => {
       const item = player.item();
       const img = item && R.imageUrl(item, "small");
+      if (v.scene) {
+        const cs = (t) => (v.upper ? t.toUpperCase() : v.lower ? t.toLowerCase() : t), t = STAGE_TONES[v.tone] || {}, st = { fontFamily: v.font ? `"${v.font}"` : "", fontWeight: v.weight, fontStyle: v.italic ? "italic" : "" };
+        for (const k in t) st["--p-" + k] = t[k];
+        const text = v.lay === "flow" ? [h("i", null, cs("Я помню")), h("i", null, cs("каждый "), h("b", null, cs("день"))), h("i", null, cs("что был"))] : [h("i", null, cs("каждый")), h("i", null, h("b", null, cs("день")))];
+        return h("span", { class: "raf-ed-prev is-scene", "data-back": v.back, "data-lay": v.lay, "data-fx": v.fx, style: st },
+          v.back === "cover" ? h("img", { class: "raf-ed-pbg", src: img || "", alt: "", style: { filter: "blur(9px) brightness(.45)" } }) : null,
+          v.card === "none" ? null : h("span", { class: "raf-ed-pcard is-" + (v.lay === "bottom" ? "full" : v.card) }, h("img", { src: img || "", alt: "" }), h("i"), h("i")),
+          h("span", { class: "raf-ed-pscene", style: { transform: v.tilt ? `perspective(300px) rotateY(${v.tilt * 0.12}deg) rotateZ(${v.tilt * -0.025}deg)` : "" } }, text));
+      }
       const px = Math.max(8, v.fontSize * 0.26) + "px";
       const bg = v.background === "cover" ? h("img", { class: "raf-ed-pbg", src: img || "", alt: "", style: { filter: `blur(${v.bgBlur / 10}px) brightness(.5) saturate(1.5)` } }) : null;
       return h("span", { class: "raf-ed-prev is-" + v.background, style: { fontFamily: v.font ? `"${v.font}"` : "", fontWeight: v.weight, fontSize: px, textAlign: v.align, textTransform: v.upper ? "uppercase" : "none", lineHeight: v.lineHeight / 100 + v.gap / 100 } },
@@ -425,26 +490,30 @@ plugins.define({
     const lay = (cls) => h("span", { class: "raf-ed-lay " + cls }, h("b"), h("i"), h("i"), h("i"));
 
     const DOCK = {
-      presets: () => [h("div", { class: "raf-ed-presets" }, PRESETS.map(([name, v]) => {
+      presets: () => [["Сцены", SCENES], ["Обычные", PRESETS]].map(([cap, list]) => group(cap, h("div", { class: "raf-ed-presets" }, list.map(([name, v]) => {
         const on = LOOK_KEYS.every((k) => ctx.get(k) === v[k]);
         return h("button", { class: "raf-ed-preset" + (on ? " is-active" : ""), "aria-pressed": String(on), onClick: () => { setMany(v); paintDock(); } }, preview(v), h("span", { class: "raf-ed-lbl" }, name));
-      }))],
+      })))),
       text: () => [
         group("Шрифт", tiles("font", DEFS.get("font").options.map((o) => [o.value, o.label.replace(/ \(.*/, ""), h("span", { class: "raf-ed-aa", style: { fontFamily: o.value ? `"${o.value}"` : "" } }, "Аа")]))),
         group("Толщина", tiles("weight", DEFS.get("weight").options.map((o) => [o.value, o.label, h("span", { class: "raf-ed-aa", style: { fontWeight: o.value } }, "А")]))),
-        group("Буквы", flips(flip("upper", "ВСЕ ЗАГЛАВНЫЕ"))),
+        group("Буквы", flips(flip("upper", "ВСЕ ЗАГЛАВНЫЕ"), ctx.get("upper") ? null : flip("lower", "все строчные"), flip("italic", "Курсив"))),
       ],
       place: () => [
         h("div", { class: "raf-ed-col" }, range("fontSize", "Размер букв")),
         h("div", { class: "raf-ed-col" }, range("lineHeight", "Высота строки"), range("gap", "Расстояние между строками")),
-        group("Где текст", tiles("align", [["left", "Слева", lay("is-left")], ["center", "По центру", lay("is-center")]])),
+        stage.on() ? group("Как идут строки", words("lay")) : null,
+        stage.on() ? h("div", { class: "raf-ed-col" }, range("tilt", "Наклон")) : null,
+        stage.on() ? null : group("Где текст", tiles("align", [["left", "Слева", lay("is-left")], ["center", "По центру", lay("is-center")]])),
       ],
       lines: () => [
+        stage.on() ? group("Как появляются слова", words("anim")) : null,
         group("Цвет строки, которую поют", tiles("activeColor", [["white", "Белый", h("span", { class: "raf-ed-dot", style: { background: "#fff" } })], ["cover", "Как обложка", h("span", { class: "raf-ed-dot", style: { background: "color-mix(in srgb, var(--ly-accent) 70%, #fff)" } })], ["accent", "Цвет темы", h("span", { class: "raf-ed-dot", style: { background: "var(--ed-theme)" } })]])),
-        group("Как её выделять", flips(flip("fill", "Закрашивать по ходу пения"), flip("glow", "Свечение вокруг букв"))),
-        h("div", { class: "raf-ed-col" }, range("dim", "Насколько видны остальные строки"), flips(flip("blurFar", "Размывать дальние строки"))),
+        group("Как её выделять", flips(stage.on() ? null : flip("fill", "Закрашивать по ходу пения"), flip("glow", "Свечение вокруг букв"))),
+        stage.on() ? group("Главное слово", flips(flip("keyWord", "Выделять цветом"))) : null,
+        stage.on() && ctx.get("lay") !== "flow" ? null : h("div", { class: "raf-ed-col" }, range("dim", "Насколько видны остальные строки"), stage.on() ? null : flips(flip("blurFar", "Размывать дальние строки"))),
       ],
-      cover: () => [
+      cover: () => stage.on() ? [group("Карточка песни", words("card")), group("Когда видна", h("div", { class: "raf-ed-note is-wide" }, "Раскрывается сама: в начале песни, в длинных проигрышах и на паузе, а пока поют, сворачивается наверх. Кнопки появляются, когда двигаете мышь. Колесо над карточкой меняет громкость."))] : [
         group("Обложка на экране", tiles("showInfo", [[true, "Показать", lay("is-left has-cover")], [false, "Убрать", lay("is-left")]])),
         ctx.get("showInfo") ? group("С какой стороны", tiles("side", [["left", "Слева", lay("has-cover is-left")], ["right", "Справа", lay("has-cover is-left is-flip")]])) : null,
         ctx.get("showInfo") ? h("div", { class: "raf-ed-col" }, range("coverSize", "Размер обложки"), h("div", { class: "raf-ed-note" }, "Или потяните обложку за уголок прямо на экране")) : null,
@@ -452,6 +521,7 @@ plugins.define({
         ctx.get("showInfo") ? group("Громкость", flips(flip("volume", "Показывать ползунок"))) : null,
       ],
       bg: () => {
+        if (stage.on()) return [group("Фон", words("back")), group("Что летает", words("fx")), ctx.get("back") === "paper" ? null : group("Цвета", words("tone")), h("div", { class: "raf-ed-col" }, range("shade", "Затемнение по краям"), ctx.get("back") === "cover" ? range("bgBlur", "Размытие обложки") : null)];
         const item = player.item();
         const img = (item && R.imageUrl(item, "small")) || "";
         return [
@@ -498,7 +568,9 @@ plugins.define({
       els.dockBody.replaceChildren(...DOCK[ed.tab]().filter(Boolean));
       els.dockBody.scrollLeft = keep;
       els.edUndo.disabled = !ed.undo.length;
+      stage.paint();
       requestAnimationFrame(frameForTab);
+      if (stage.on()) setTimeout(() => ed.on && frameForTab(), 850);   // карточка ещё раскрывается
     };
     const edTab = (id) => { if (ed.tab !== id) els.dockBody.scrollLeft = 0; ed.tab = id; paintDock(); };
 
@@ -543,6 +615,7 @@ plugins.define({
       } else {
         els.frame.classList.remove("is-on");
         if (!data || !(data.synced || data.plain)) renderLines();
+        stage.paint();
       }
       requestAnimationFrame(() => { applyScroll(false); drawWave(); frameForTab(); });
     };
@@ -550,9 +623,9 @@ plugins.define({
 
     // В режиме настройки клик по элементу открывает его настройки, а не перематывает трек
     const wireEditing = () => {
-      const what = (e) => (e.target.closest(".raf-ly-scroller") ? "text" : e.target.closest(".raf-ly-info") ? "cover" : e.target.closest(".raf-ly-body, .raf-ly-bg") ? "bg" : null);
+      const what = (e) => (e.target.closest(".raf-ly-scroller") ? "text" : e.target.closest(".raf-ly-info, .raf-lp") ? "cover" : e.target.closest(".raf-ly-body, .raf-ly-bg") ? "bg" : null);
       root.addEventListener("click", (e) => {
-        if (!ed.on || e.target.closest(".raf-ly-ctl, .raf-ly-vol, .raf-ed, .raf-ly-top, .raf-ly-grip")) return;
+        if (!ed.on || e.target.closest(".raf-ly-ctl, .raf-lp-b, .raf-ly-vol, .raf-ed, .raf-ly-top, .raf-ly-grip")) return;
         const w = what(e);
         if (!w) return;
         e.preventDefault(); e.stopPropagation();
@@ -580,7 +653,7 @@ plugins.define({
     let wave = null;   // { uri, bins }
     const loadWave = async (item) => {
       wave = null;
-      els.progress.classList.remove("has-wave");
+      if (els.progress.classList.contains("has-wave")) { els.progress.classList.remove("has-wave"); paintProgress(); }
       if (ctx.get("progress") !== "wave" || !item) return;
       try {
         const bins = await getWave(item);
@@ -613,16 +686,21 @@ plugins.define({
       };
       paint(els.waveBack, "rgba(255,255,255,0.22)");
       paint(els.waveFront, "#ffffff");
+      const fresh = !els.progress.classList.contains("has-wave");
       els.progress.classList.add("has-wave");
+      // Скрытый элемент CSS-переход не проигрывает, а сразу встаёт в конец: запускаем ход заново, когда волна видна
+      if (fresh) paintProgress();
     };
 
     const setStatus = (text, loading) => {
       els.status.replaceChildren(...(text ? [h("div", { class: "raf-ly-statusbox" + (loading ? " is-loading" : "") }, loading ? h("span", { class: "raf-ly-spinner" }) : h("span", { class: "raf-ly-note" }, "♪"), text)] : []));
       root.classList.toggle("has-status", !!text);
+      root.classList.toggle("is-loading", !!loading);
     };
 
     const renderLines = () => {
       els.source.textContent = data && data.source ? data.source : "";
+      stage.plan();
       if (!data || data.instrumental) {
         setStatus(data ? "Инструментальная композиция" : "Текст для этого трека не найден");
         showSample();
@@ -635,9 +713,10 @@ plugins.define({
       root.classList.toggle("is-plain", !synced);
       const src = synced ? data.synced : data.plain.map((text) => ({ text }));
       // Пустые строки — паузы между куплетами
+      const byWords = synced && stage.on();
       lines = src.map((l, i) =>
         h("div", { class: "raf-ly-line" + (l.text ? "" : " is-gap"), "data-i": i, "data-d": "9" },
-          h("span", { class: "raf-ly-text" }, l.text || "• • •")));
+          h("span", { class: "raf-ly-text" }, byWords && l.text ? stage.line(l.text, lineDur(i)) : l.text || "• • •")));
       els.lines.replaceChildren(h("div", { class: "raf-ly-pad" }), ...lines, h("div", { class: "raf-ly-pad" }));
       els.scroller.scrollTop = 0;
       active = -1;
@@ -679,6 +758,7 @@ plugins.define({
       return ans;
     };
 
+    const lineDur = (i) => { const cur = data.synced[i], nxt = data.synced[i + 1]; return Math.max(300, (nxt ? nxt.t : cur.t + 5000) - cur.t); };
     const setActive = (i, restart) => {
       const prev = active;
       if (i !== prev) {
@@ -696,8 +776,7 @@ plugins.define({
       }
       if (i >= 0 && (restart || i !== prev)) {
         const el = lines[i];
-        const cur = data.synced[i], nxt = data.synced[i + 1];
-        const dur = Math.max(300, (nxt ? nxt.t : cur.t + 5000) - cur.t);
+        const cur = data.synced[i], dur = lineDur(i);
         const into = clamp(pos() - cur.t, 0, dur);
         el.style.setProperty("--fill-dur", dur + "ms");
         el.style.setProperty("--fill-delay", -into + "ms");
@@ -710,7 +789,7 @@ plugins.define({
     const applyScroll = (smooth) => {
       if (!data || !data.synced || !lines.length) return;
       const el = lines[Math.max(0, active)];
-      const target = el.offsetTop + el.offsetHeight / 2 - els.scroller.clientHeight * 0.4 + manualOffset;
+      const target = el.offsetTop + el.offsetHeight / 2 - els.scroller.clientHeight * anchor() + manualOffset;
       els.lines.style.transition = smooth && performance.now() > manualUntil ? "" : "none";
       els.lines.style.transform = `translate3d(0, ${-Math.max(0, target)}px, 0)`;
     };
@@ -748,6 +827,22 @@ plugins.define({
       els.cur.textContent = fmtTime(p);
       els.playBtn.replaceChildren(icon(s && s.isPaused ? "play" : "pause", 26));
       root.classList.toggle("is-paused", !!(s && s.isPaused));
+      paintMode(els.shuffle, s && (s.shuffle || s.smartShuffle), s && s.smartShuffle ? "Умное перемешивание" : "Перемешивание", "shuffle");
+      paintMode(els.repeat, s && s.repeat, s && s.repeat === 2 ? "Повтор песни" : "Повтор", "repeat");
+      els.repeat.classList.toggle("is-one", !!(s && s.repeat === 2));
+      if (!stage.on()) return;
+      for (const m of stage.modes) {
+        paintMode(m.shuffle, s && (s.shuffle || s.smartShuffle), s && s.smartShuffle ? "Умное перемешивание" : "Перемешивание", "shuffle");
+        paintMode(m.repeat, s && s.repeat, s && s.repeat === 2 ? "Повтор песни" : "Повтор", "repeat");
+        m.repeat.classList.toggle("is-one", !!(s && s.repeat === 2));
+      }
+      stage.progress();
+    };
+    const paintMode = (b, on, name, what) => {
+      b.classList.toggle("is-on", !!on);
+      b.setAttribute("aria-pressed", String(!!on)); b.setAttribute("aria-label", name);
+      b.title = `${name}: ${what === "shuffle" ? (on ? "включено" : "выключено") : on ? "включён" : "выключен"}`;
+      b.disabled = !player.canToggle(what);
     };
 
     const onUpdate = () => { paintProgress(); sync(true); };
@@ -770,10 +865,12 @@ plugins.define({
       document.body.append(root);
       requestAnimationFrame(() => root && root.classList.add("raf-in"));
       unsubs.push(player.on("update", onUpdate), player.on("songchange", onSong));
-      const onResize = () => { applyScroll(false); drawWave(); };
+      let sizeT = 0;
+      const onResize = () => { applyScroll(false); drawWave(); stage.size(); if (stage.on() && ctx.get("lay") === "big") { clearTimeout(sizeT); sizeT = setTimeout(() => restage(false), 150); } };
       window.addEventListener("resize", onResize, { passive: true });
       unsubs.push(() => window.removeEventListener("resize", onResize));
-      clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) els.cur.textContent = fmtTime(player.position()); }, 1000);
+      clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) { els.cur.textContent = fmtTime(player.position()); if (stage.on()) stage.tick(); } }, 1000);
+      stage.start();
       renderTrack();
       paintProgress();
       els.syncVol();
@@ -785,6 +882,7 @@ plugins.define({
       ed.on = false;
       els.dock = els.frame = null;
       data = null;
+      stage.reset();
       clearTimeout(timer);
       clearInterval(clockTimer);
       unsubs.splice(0).forEach((f) => f());
@@ -824,7 +922,7 @@ plugins.define({
       if (b) { e.preventDefault(); e.stopPropagation(); lyrics.open(); }
     }, true);
 
-    ctx.css(STYLES.lyrics);
+    ctx.css(STYLES.lyrics + STYLES.stage);
 
     if (DEV) {
       R.devTests.lyrics = async () => {

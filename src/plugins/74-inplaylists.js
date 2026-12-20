@@ -3,7 +3,7 @@
 plugins.define({
   id: "inplaylists",
   name: "Уже в плейлистах",
-  category: "tools",
+  category: "lists",
   icon: "inlist",
   tags: ["плейлист", "повторы", "где лежит"],
   description: "Помечает песни, которые уже есть в ваших плейлистах. Нажмите на значок, чтобы увидеть, в каких именно, и открыть нужный.",
@@ -28,20 +28,10 @@ ${ROW} [aria-colindex="2"].raf-inl-cell { position: relative; padding-right: 32p
       byUri = u; byName = n; ready = true;
       mark();
     };
-    // Адрес песни в разметке не написан, берём его из данных, по которым Spotify нарисовал строку
-    const uriOf = (row) => {
-      const k = Object.keys(row).find((x) => x.startsWith("__reactFiber$"));
-      for (let f = k && row[k], i = 0; f && i < 14; f = f.return, i++) {
-        const p = f.memoizedProps;
-        if (!p || typeof p !== "object") continue;
-        for (const v of [p.uri, p.item && p.item.uri, p.track && p.track.uri, p.data && p.data.uri]) if (typeof v === "string" && v.startsWith("spotify:track:")) return v;
-      }
-      return null;
-    };
     const find = (row, cell) => {
       const title = cell.querySelector('[dir="auto"]'), artist = cell.querySelector('a[href^="/artist/"]');
       const sig = (title ? title.textContent : "") + "|" + (artist ? artist.textContent : "");
-      return { sig, get: () => { const u = uriOf(row); return (u && byUri.get(u)) || (ctx.get("similar") && title && byName.get(key(title.textContent, artist ? artist.textContent : (ctx._artist || "")))) || []; } };
+      return { sig, get: () => { const u = lib.rowUri(row); return (u && byUri.get(u)) || (ctx.get("similar") && title && byName.get(key(title.textContent, artist ? artist.textContent : (ctx._artist || "")))) || []; } };
     };
     const clear = (cell) => { const b = cell.querySelector(":scope > .raf-inl"); if (b) b.remove(); cell.classList.remove("raf-inl-cell"); };
     const open = (btn, lists) => ui.popover(btn, h("div", { class: "raf-pop-menu raf-inl-pop" }, h("div", { class: "raf-pop-title" }, "Уже лежит здесь"),
@@ -82,7 +72,7 @@ ${ROW} [aria-colindex="2"].raf-inl-cell { position: relative; padding-right: 32p
       if (!ready) await build(false);
       mark();
       const rows = [...document.querySelectorAll(ROW)];
-      return { songs: byUri.size, rows: rows.length, marks: document.querySelectorAll(".raf-inl").length, uris: rows.slice(0, 5).map((r) => !!uriOf(r)), path: (R.platform.getHistory().location || {}).pathname };
+      return { songs: byUri.size, rows: rows.length, marks: document.querySelectorAll(".raf-inl").length, uris: rows.slice(0, 5).map((r) => !!lib.rowUri(r)), path: (R.platform.getHistory().location || {}).pathname };
     };
   },
 });

@@ -36,7 +36,7 @@ hub.open = (tab) => {
   const el = hub.el;
   requestAnimationFrame(() => el.classList.add("raf-in"));
   const offs = [
-    plugins.on("change", () => hub.tab === "market" || hub.tab === "status" ? hub.refreshStatuses() : null),
+    plugins.on("change", () => ["market", "lists", "status"].includes(hub.tab) ? hub.refreshStatuses() : null),
     player.on("songchange", paintAmbient),
   ];
   const onKey = (e) => {
@@ -89,10 +89,9 @@ hub.toggle = (tab) => (hub.el ? hub.close() : hub.open(tab));
 
 const HUB_TABS = [
   ["market", "Плагины"],
+  ["lists", "Плейлисты"],
   ["themes", "Темы"],
-  ["fresh", "Новинки"],
   ["sound", "Эквалайзер"],
-  ["import", "Перенос"],
   ["stats", "Статистика"],
   ["settings", "Настройки"],
   ["status", "Состояние"],
@@ -108,8 +107,8 @@ hub.render = () => {
   const keep = old && same ? old.scrollTop : 0;
   hub.shown = hub.tab;
   hub.nav.querySelectorAll("[data-tab]").forEach((b) => { const on = b.dataset.tab === hub.tab; b.classList.toggle("is-active", on); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
-  const page = { market: pageMarket, themes: pageThemes, fresh: () => pluginPage("releases", "Плагин «Новинки и дискография» выключен.", "Включить", "fresh"), sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), import: () => pluginPage("import", "Плагин «Перенос плейлистов» выключен.", "Включить перенос", "import"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
-  hub.body.replaceChildren(hub.tab === "market" ? page : h("main", { class: "raf-hub-scroll" }, page));
+  const page = { market: () => pagePlugins("market"), lists: () => pagePlugins("lists"), themes: pageThemes, sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
+  hub.body.replaceChildren(["market", "lists"].includes(hub.tab) ? page : h("main", { class: "raf-hub-scroll" }, page));
   hub.body.classList.toggle("is-fresh", !same);
   const now = scroller();
   if (now && keep) now.scrollTop = keep;
@@ -129,7 +128,7 @@ hub.placeThumbs = () => {
 function pluginPage(id, offText, btnText, ic) {
   const p = plugins.get(id);
   if (p && p.status === "running" && p.def.panel) {
-    try { return h("div", { class: "raf-page" + (id === "releases" ? " is-wide" : "") }, p.def.panel(p.ctx)); }
+    try { return h("div", { class: "raf-page" }, p.def.panel(p.ctx)); }
     catch (e) { return h("div", { class: "raf-page" }, h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message)); }
   }
   return h("div", { class: "raf-page" }, h("section", { class: "raf-section" },
@@ -161,9 +160,11 @@ hub.refreshStatuses = () => {
 
 // ---------- Плагины: слева список, справа выбранный плагин ----------
 // Плагины, у которых в меню своя вкладка
-const PLUGIN_TAB = { releases: ["fresh", "Открыть новинки"], equalizer: ["sound", "Открыть эквалайзер"], import: ["import", "Открыть перенос"], stats: ["stats", "Открыть статистику"] };
+const PLUGIN_TAB = { equalizer: ["sound", "Открыть эквалайзер"], stats: ["stats", "Открыть статистику"] };
 
 let selectedPlugin = null;
+const lastPlugin = {};   // что было открыто на каждой вкладке
+const pageOf = (id) => { const p = plugins.get(id); return p && !p.user && p.def.category === "lists" ? "lists" : "market"; };
 
 // Переключатель строки не должен заодно открывать её
 const pluginSwitch = (p) => {
@@ -216,16 +217,20 @@ hub.paintInspector = () => {
   box.scrollTop = keep;
 };
 hub.selectPlugin = (id) => {
+  const page = pageOf(id);
+  if (!hub.el || hub.tab !== page) { lastPlugin[page] = id; return hub.open(page); }
   if (selectedPlugin === id) return;
-  selectedPlugin = id;
+  selectedPlugin = lastPlugin[page] = id;
   hub.el.querySelectorAll(".raf-list-row").forEach((e) => e.classList.toggle("is-selected", (e.dataset.plugin || "+") === id));
   hub.placeThumbs();
   hub.paintInspector();
 };
 
-function pageMarket() {
-  const all = plugins.list().filter((p) => !p.def.hiddenInMarket);
-  if (!selectedPlugin || (selectedPlugin !== "+" && !plugins.get(selectedPlugin))) selectedPlugin = all[0] && all[0].def.id;
+// Одна и та же страница для «Плагинов» и «Плейлистов»: на второй только то, что работает с плейлистами
+function pagePlugins(page) {
+  const all = plugins.list().filter((p) => !p.def.hiddenInMarket && pageOf(p.def.id) === page);
+  selectedPlugin = lastPlugin[page];
+  if (selectedPlugin === "+" ? page !== "market" : !all.some((p) => p.def.id === selectedPlugin)) selectedPlugin = all[0] && all[0].def.id;
   const group = (p) => (p.user ? "user" : ["sound", "look"].includes(p.def.category) ? p.def.category : "tools");
   const part = (id, title) => {
     const list = all.filter((p) => group(p) === id).map(pluginRow);
@@ -236,6 +241,7 @@ function pageMarket() {
   const side = h("section", { class: "raf-detail" });
   side.dataset.for = selectedPlugin || "";
   side.append(h("div", { class: "raf-detail-in" }, inspector(selectedPlugin)));
+  if (page === "lists") return h("div", { class: "raf-split" }, h("div", { class: "raf-list" }, h("span", { class: "raf-list-thumb" }), all.map(pluginRow)), side);
   return h("div", { class: "raf-split" },
     h("div", { class: "raf-list" }, h("span", { class: "raf-list-thumb" }), part("sound", "Звук"), part("look", "Вид"), part("tools", "Удобства"), part("user", "Свои"), add),
     side);

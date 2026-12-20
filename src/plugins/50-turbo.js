@@ -31,7 +31,7 @@ plugins.define({
 .raf-turbo-novideo [data-testid="home-ad-video-asset"],
 .raf-turbo-novideo [data-testid="related-video-card-placeholder"] video { display: none !important; }
 .raf-turbo-noblur *:not(.raf-lyrics *):not(.raf-hub *) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.raf-turbo-noanim *:not(.raf-ly-barfill):not(.raf-ly-text):not(.raf-ly-lines):not(.raf-ly-spinner),
+.raf-turbo-noanim *:not(.raf-ly-barfill):not(.raf-ly-text):not(.raf-ly-lines):not(.raf-ly-spinner):not(.raf-lp-run),
 .raf-turbo-noanim *::before, .raf-turbo-noanim *::after {
   animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important;
 }

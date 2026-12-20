@@ -8,9 +8,11 @@ plugins.define({
   category: "look",
   icon: "eyeoff",
   tags: ["подкасты", "аудиокниги", "чисто"],
-  description: "Скрывает то, чем вы не пользуетесь: подкасты и аудиокниги, «Что нового», «Друзья» и предложение установить приложение.",
+  description: "Скрывает то, чем вы не пользуетесь: подкасты и аудиокниги, лишние кнопки в плеере, «Что нового», «Друзья» и предложение установить приложение.",
   settings: [
     { key: "podcasts", type: "toggle", label: "Фильтры «Подкасты» и «Аудиокниги»", default: true },
+    { key: "lyrics", type: "toggle", label: "Микрофон Spotify в плеере", hint: "Тексты Rafferty открывает соседняя кнопка", default: true },
+    { key: "full", type: "toggle", label: "Кнопка «Во весь экран» в плеере", default: true },
     { key: "whatsNew", type: "toggle", label: "Кнопка «Что нового» (колокольчик)", default: false },
     { key: "friends", type: "toggle", label: "Кнопка «Друзья»", default: false },
     { key: "install", type: "toggle", label: "«Установить приложение»", default: true },
@@ -18,6 +20,8 @@ plugins.define({
 
   start(ctx) {
     const RULES = {
+      lyrics: '[data-testid="lyrics-button"]',
+      full: '[data-testid="fullscreen-mode-button"]',
       whatsNew: '[data-testid="whats-new-feed-button"], button[aria-label="What\'s New"], button[aria-label="Что нового"]',
       friends: '[data-testid="friend-activity-button"], button[aria-label="Friend Activity"], button[aria-label="Действия друзей"], button[aria-label="Друзья"]',
       install: 'a[href*="/download"], button[aria-label="Install App"], button[aria-label="Установить приложение"]',
@@ -25,7 +29,7 @@ plugins.define({
     let remove = null;
     const applyCss = () => {
       if (remove) remove();
-      const sel = Object.keys(RULES).filter((k) => ctx.get(k)).map((k) => RULES[k]).join(",");
+      const sel = Object.keys(RULES).filter((k) => ctx.get(k) && (k !== "lyrics" || plugins.isEnabled("lyrics"))).map((k) => RULES[k]).join(",");
       remove = sel ? addStyle("p-declutter", `${sel}{display:none !important;}`) : null;
     };
     ctx.onStop(() => remove && remove());
@@ -44,7 +48,8 @@ plugins.define({
     ctx.css(".raf-hidden{display:none !important;}");
     ctx.watch('[data-testid="home-chips-row"], [role="listbox"], [role="tablist"], button[role="checkbox"]', hideChips);
 
-    ["whatsNew", "friends", "install"].forEach((k) => ctx.onSetting(k, applyCss));
+    ["lyrics", "full", "whatsNew", "friends", "install"].forEach((k) => ctx.onSetting(k, applyCss));
+    ctx.on(plugins, "change", applyCss);   // без наших текстов родной микрофон нужен
     ctx.onSetting("podcasts", hideChips);
     ctx.onStop(() => document.querySelectorAll(".raf-hidden").forEach((e) => e.classList.remove("raf-hidden")));
     applyCss();
