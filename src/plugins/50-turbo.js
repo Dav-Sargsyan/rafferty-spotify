@@ -7,11 +7,12 @@ plugins.define({
   icon: "bolt",
   tags: ["скорость", "без лагов"],
   enabledByDefault: true,
-  description: "Ускоряет Spotify на слабых компьютерах. Отключает видео на обложках, а при желании ещё размытия и анимации.",
+  description: "Ускоряет Spotify на слабых компьютерах. Отключает видео на обложках, а при желании ещё размытия и анимации. Пока Spotify свёрнут, возвращает память Windows.",
   settings: [
     { key: "noVideo", type: "toggle", label: "Без видео-обложек и автоплея видео", default: true, hint: "Зацикленные видео в панели «Сейчас играет» и на главной нагружают компьютер сильнее всего" },
     { key: "noBlur", type: "toggle", label: "Без размытий", default: false, hint: "Убирает размытые фоны окон и панелей" },
     { key: "noAnim", type: "toggle", label: "Без анимаций", default: false, hint: "Мгновенные переходы и наведение" },
+    { key: "trim", type: "toggle", label: "Освобождать память, пока Spotify свёрнут", default: true, hint: "Через три минуты после сворачивания. Музыка не прерывается, а когда развернёте, картинки могут появиться чуть позже" },
   ],
 
   early(ctx) {
@@ -39,6 +40,12 @@ plugins.define({
   },
 
   start(ctx) {
+    // Следит за окном и чистит память аудиомодуль: страница в свёрнутом окне спит
+    const trim = () => link.quiet("/autotrim?on=" + (ctx.get("trim") ? 1 : 0));
+    ctx.onStop(link.listen((e) => { if (e === "online") trim(); }));
+    ctx.onSetting("trim", trim);
+    ctx.onStop(() => link.quiet("/autotrim?on=0"));
+
     // Видео, которые всё же успели появиться, ставим на паузу (один раз на элемент)
     const seen = new WeakSet();
     const VIDEO = '[data-testid="video-player-npv"] video, [data-testid="canvas-image-container"] video';

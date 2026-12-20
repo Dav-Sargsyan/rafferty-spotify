@@ -4,7 +4,7 @@
 const KEY_ACTIONS = [
   ["like", "В любимые", [3, 75]],
   ["trash", "Больше не играть", [3, 68]],
-  ["play", "Пауза и продолжить", [3, 32]],
+  ["play", "Пауза и продолжить", [3, 80]],
   ["next", "Следующая песня", [3, 39]],
   ["prev", "Предыдущая песня", [3, 37]],
   ["volup", "Громче", [3, 33]],
@@ -36,6 +36,10 @@ plugins.define({
       const set = Object.entries(combos()).filter(([, c]) => c).map(([id, c]) => `${id}:${c[0]}:${c[1]}`).join(";");
       const j = await link.quiet("/keys?set=" + encodeURIComponent(set));
       st.online = !!(j && typeof j.busy === "string"); st.busy = st.online && j.busy ? j.busy.split(",") : [];
+      // Клавишу держит другая программа: молча это выглядит как поломка
+      const taken = st.busy.join();
+      if (taken && taken !== ctx.get("told")) R.toast(`Занято другой программой: ${st.busy.map((id) => { const a = KEY_ACTIONS.find((x) => x[0] === id); return `${label(combos()[id])} (${a ? a[1].toLowerCase() : id})`; }).join(", ")}. Задайте другую клавишу в «Управлении из игры»`, { kind: "err", ms: 9000 });
+      if (taken !== (ctx.get("told") || "")) ctx.set("told", taken);
       paint();
     };
     const say = (t) => { if (ctx.get("flash")) link.quiet("/flash?t=" + encodeURIComponent(t)); };

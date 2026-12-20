@@ -169,6 +169,9 @@ namespace RaffertyAudio
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(IntPtr hWnd);
+
         [DllImport("psapi.dll", SetLastError = true)]
         public static extern bool EmptyWorkingSet(IntPtr hProcess);
 
@@ -332,6 +335,27 @@ namespace RaffertyAudio
                 catch { }
             }
             return (before - after) / (1024 * 1024);
+        }
+
+        // Сколько памяти Spotify держит сейчас, МБ. 0 — он закрыт
+        public static long MemoryMB()
+        {
+            long n = 0;
+            foreach (var p in Process.GetProcessesByName("Spotify")) { try { n += p.WorkingSet64; } catch { } p.Dispose(); }
+            return n / (1024 * 1024);
+        }
+
+        // Свёрнут в панель задач или спрятан к часам (тогда окна нет вовсе)
+        public static bool Minimized()
+        {
+            foreach (var p in Process.GetProcessesByName("Spotify"))
+            {
+                IntPtr w = IntPtr.Zero;
+                try { w = p.MainWindowHandle; } catch { }
+                p.Dispose();
+                if (w != IntPtr.Zero) return Native.IsIconic(w);
+            }
+            return true;
         }
 
         public static Process Root()
@@ -988,11 +1012,43 @@ namespace RaffertyAudio
 
     // ---------- Модуль ----------
 
+    // Пока Spotify свёрнут, память ему почти не нужна: возвращаем её Windows. Первый раз через три минуты
+    // (вдруг свернули на секунду), потом не чаще раза в десять минут и только если он снова набрал лишнего.
+    static class AutoTrim
+    {
+        const int Wait = 180, Again = 600, GrowMB = 150;
+        public static volatile bool On;
+        static long since = -1, last, lastMB;
+        static volatile int freed;
+        public static int Freed { get { return freed; } }
+
+        // Пора ли чистить. now — секунды
+        public static bool Due(bool minimized, long mb, long now)
+        {
+            if (!On || !minimized || mb == 0) { since = -1; return false; }
+            if (since < 0) { since = now; last = 0; }
+            if (now - since < Wait) return false;
+            return last == 0 || (now - last >= Again && mb > lastMB + GrowMB);
+        }
+        public static void Done(long mb, long now) { last = Math.Max(1, now); lastMB = mb; }
+
+        public static void Check()
+        {
+            if (!On && since < 0) return;
+            long mb = Spotify.MemoryMB(), now = Stopwatch.GetTimestamp() / Stopwatch.Frequency;
+            if (!Due(mb > 0 && Spotify.Minimized(), mb, now)) return;
+            int got = (int)Spotify.Trim();
+            freed += Math.Max(0, got);
+            Done(Spotify.MemoryMB(), now);
+            Program.Log("Spotify свёрнут: освобождено " + got + " МБ");
+        }
+    }
+
     static class Program
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "9";
+        public const string Version = "10";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1005,9 +1061,11 @@ namespace RaffertyAudio
         // Сменились наушники или колонки: у каждого устройства своя коррекция. Следим, только если есть для кого.
         static void WatchDevice()
         {
+            int n = 0;
             while (true)
             {
                 Thread.Sleep(1500);
+                if (++n % 10 == 0) { try { AutoTrim.Check(); } catch (Exception e) { Log("память: " + e.Message); } }
                 if (!Phones.Any && !Signals.Listening) continue;
                 if (Phones.Refresh()) { Wake.Set(); Signals.Push("device"); }
             }
@@ -1443,6 +1501,7 @@ namespace RaffertyAudio
                         extra = ",\"path\":\"" + Json(file) + "\"";
                     }
                     else if (path == "/keys") { string v; Args(query).TryGetValue("set", out v); extra = ",\"busy\":\"" + Json(Stage.SetKeys(v ?? "")) + "\""; }
+                    else if (path == "/autotrim") AutoTrim.On = query.Contains("on=1");
                     else if (path == "/flash") { string v; if (Args(query).TryGetValue("t", out v)) Stage.Flash(v); }
                     else if (path == "/overlay/set") Stage.SetStyle(Args(query));
                     else if (path == "/overlay/move") Stage.Move(query.Contains("on=1"));
@@ -1486,6 +1545,7 @@ namespace RaffertyAudio
                                   ",\"device\":{\"id\":\"" + Json(Phones.DevId) + "\",\"name\":\"" + Json(Phones.DevName) + "\"},\"hp\":\"" + Json(Phones.Current == null ? "" : Phones.Current.Name) + "\"" +
                                   ",\"level\":{\"on\":" + (level.On ? "true" : "false") + ",\"gain\":" + level.Gain.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ",\"night\":" + level.Night + "}" +
                                   ",\"overlay\":" + (Stage.OverlayOn ? "true" : "false") + ",\"moving\":" + (Stage.Moving ? "true" : "false") + extra +
+                                  ",\"autoTrim\":" + (AutoTrim.On ? "true" : "false") + ",\"trimmedMB\":" + AutoTrim.Freed +
                                   ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
                                   ",\"updateLog\":\"" + Json(LastLine(Path.Combine(Home, "update.log"))) + "\"}";
                     Reply(s, "200 OK", json, origin);

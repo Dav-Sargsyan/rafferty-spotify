@@ -13,10 +13,12 @@ link.call = async (path, body) => {
 link.quiet = (path, body) => link.call(path, body).catch(() => null);
 link.query = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v === true ? 1 : v === false ? 0 : v)}`).join("&");
 const linkEars = new Set();
-let linkLoop = false;
+let linkLoop = false, linkUp = false;
 link.listen = (fn) => {
   linkEars.add(fn);
   if (!linkLoop) { linkLoop = true; linkWait(); }
+  // Плагин включили на ходу, связь уже есть: «online» для него больше не придёт, сообщаем сами
+  else if (linkUp) setTimeout(() => { if (linkUp && linkEars.has(fn)) { try { const r = fn("online"); if (r && r.catch) r.catch((e) => warn("событие модуля", e)); } catch (e) { warn("событие модуля", e); } } });
   return () => linkEars.delete(fn);
 };
 async function linkWait() {
@@ -24,13 +26,13 @@ async function linkWait() {
   while (linkEars.size) {
     let j = null;
     try { j = await link.call("/events?after=" + seq); } catch {}
-    if (!j || typeof j.seq !== "number") { was = false; await sleep(wait); wait = Math.min(30000, wait * 1.6); seq = -1; continue; }   // модуль старый или закрыт
+    if (!j || typeof j.seq !== "number") { was = linkUp = false; await sleep(wait); wait = Math.min(30000, wait * 1.6); seq = -1; continue; }   // модуль старый или закрыт
     wait = 2000; seq = j.seq;
     const items = j.items || [];
-    if (!was) { was = true; items.unshift("online"); }   // модуль появился: плагины присылают ему свои настройки заново
+    if (!was) { was = linkUp = true; items.unshift("online"); }   // модуль появился: плагины присылают ему свои настройки заново
     for (const what of items) for (const f of [...linkEars]) { try { f(what); } catch (e) { warn("событие модуля", e); } }
   }
-  linkLoop = false;
+  linkLoop = linkUp = false;
 }
 
 // ---------- Точный таймер ----------
