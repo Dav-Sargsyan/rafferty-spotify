@@ -156,7 +156,7 @@ Rafferty заметит это и вернётся сам. Если в этот 
 - проверить обновления на GitHub;
 - прочитать плейлист Яндекс Музыки, ссылку на который вы вставили;
 - скачать список наушников и замеры из базы [AutoEq](https://github.com/jaakkopasanen/AutoEq), когда вы выбираете модель;
-- перевести текст через [MyMemory](https://mymemory.translated.net), если вы сами это включили: тогда туда уходит текст песни;
+- скачать у Mozilla модель перевода, когда вы впервые включаете перевод. Сам перевод идёт на вашем компьютере;
 - получить от самого Spotify песни для «Моей волны», новинки, темп, тексты и их перевод.
 </details>
 
@@ -177,6 +177,8 @@ Rafferty не просит пароль и не выдаёт бесплатны�
 ## Для разработчиков
 
 [Как написать свой плагин и собрать Rafferty](docs/development.md).
+
+Перевод текстов: [Firefox Translations](https://github.com/mozilla/translations) и [Bergamot](https://github.com/browsermt/bergamot-translator), лицензия MPL 2.0.
 
 Замеры наушников: [AutoEq](https://github.com/jaakkopasanen/AutoEq), Jaakko Pasanen, лицензия MIT.
 

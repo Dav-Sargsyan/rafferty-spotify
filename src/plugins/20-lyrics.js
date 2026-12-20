@@ -149,7 +149,6 @@ plugins.define({
     { key: "offset", type: "slider", label: "Сдвиг синхронизации", min: -2000, max: 2000, step: 50, default: 0, format: (v) => (v > 0 ? "+" : "") + v + " мс", hint: "Если текст спешит или отстаёт от голоса" },
     { key: "replaceNative", type: "toggle", label: "Открывать вместо текста Spotify", default: false, hint: "Кнопка «Текст» Spotify будет открывать Rafferty" },
     { key: "trans", type: "toggle", label: "Перевод под строкой", default: false, hint: "На русский. Берётся у Spotify, если он есть для песни" },
-    { key: "transWeb", type: "toggle", label: "Переводить через MyMemory", default: false, hint: "Когда у Spotify перевода нет. Текст песни отправляется на сервер MyMemory, бесплатно примерно две-три песни в день. Готовые переводы хранятся на компьютере" },
     { key: "say", type: "toggle", label: "Произношение латиницей", default: false, hint: "Для корейских, японских и других песен не на латинице и кириллице" },
     // ----- Оформление -----
     { key: "scene", type: "select", label: "Вид экрана", default: "", options: [{ value: "", label: "Обычный" }, { value: "stage", label: "Сцена" }], hidden: true },
@@ -479,7 +478,7 @@ plugins.define({
     // ---------- Редактор вида: прямо поверх текста ----------
     // Внизу док с наглядными элементами, сверху тот же экран в уменьшенном виде. Всё применяется сразу.
     const DEFS = new Map(plugins.get("lyrics").def.settings.map((x) => [x.key, x]));
-    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "transWeb", "say", "picBlur", "bgColor", "bgKeep"].includes(k));
+    const LOOK_KEYS = [...DEFS.keys()].filter((k) => !["offset", "replaceNative", "trans", "say", "picBlur", "bgColor", "bgKeep"].includes(k));
     const look = (over) => Object.fromEntries(LOOK_KEYS.map((k) => [k, k in over ? over[k] : DEFS.get(k).default]));
     const PRESETS = [
       ["Обычный", look({})],
@@ -617,7 +616,7 @@ plugins.define({
       ],
       sub: () => [
         group("Под каждой строкой", flips(flip("trans", "Перевод на русский"), flip("say", "Произношение латиницей"))),
-        ctx.get("trans") ? group("Если у Spotify перевода нет", flips(flip("transWeb", "Переводить через MyMemory")), h("div", { class: "raf-ed-note" }, "Текст песни отправится на сервер MyMemory. Бесплатно получается две-три песни в день, готовые переводы хранятся на компьютере.")) : null,
+        h("div", { class: "raf-ed-note is-wide" }, "Если у Spotify перевода нет, песню переводит сам компьютер: без сервисов и лимитов, текст никуда не уходит. В первый раз скачается около 33 МБ, для каждого нового языка, кроме английского, ещё примерно столько же."),
       ],
       sync: () => {
         const val = h("b", { class: "raf-ed-ms" });
@@ -825,9 +824,10 @@ plugins.define({
       applyScroll(false);
       if (!asked || !ctx.get("trans") || !x) return;
       if (x.russian) R.toast("Песня уже на русском");
-      else if (x.note === "none") editMode(true, "sub");
       else if (x.note) R.toast("Перевод: " + x.note, { ms: 4000 });
     };
+    // Что сейчас делает переводчик: в первый раз он качает модель
+    ctx.on(lyrics.events, "tr", (t) => { if (root && data && ctx.get("trans")) els.source.textContent = [data.source, t].filter(Boolean).join(", "); });
     ctx.on(lyrics.events, "extra", () => { paintSubs(true); if (ed.on && ed.tab === "sub") paintDock(); });
 
     // ---------- Синхронизация ----------

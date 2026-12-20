@@ -45,7 +45,8 @@ if (process.platform === "win32") {
   if (existsSync(csc)) {
     mkdirSync(join(root, "bin"), { recursive: true });
     try {
-      execFileSync(csc, ["/nologo", "/target:winexe", "/optimize", "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/win32icon:" + join(root, "tools", "setup", "rafferty.ico"), "/out:" + join(root, "bin", "rafferty-audio.exe"), join(root, "tools", "audio", "RaffertyAudio.cs"), join(root, "tools", "audio", "Overlay.cs")], { stdio: "inherit" });
+      execFileSync(csc, ["/nologo", "/target:winexe", "/optimize", "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
+        ...["engine.js.gz", "engine.wasm.gz"].map((f) => `/resource:${join(root, "vendor", "bergamot", f)},${f}`), "/win32icon:" + join(root, "tools", "setup", "rafferty.ico"), "/out:" + join(root, "bin", "rafferty-audio.exe"), join(root, "tools", "audio", "RaffertyAudio.cs"), join(root, "tools", "audio", "Overlay.cs")], { stdio: "inherit" });
       console.log("bin/rafferty-audio.exe  собран");
     } catch (e) {
       // csc вернул ошибку (она напечатана выше): в релиз старую сборку молча не кладём

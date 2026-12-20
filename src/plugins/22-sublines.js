@@ -1,10 +1,9 @@
 // Вторая строка под текстом песни: перевод на русский и произношение латиницей.
-// Перевод берём у Spotify, если он есть для песни. Сторонний переводчик (MyMemory) работает только
-// с разрешения в настройках: текст песни уходит на его сервер. Готовое храним на диске.
+// Перевод берём у Spotify, если он есть для песни, иначе переводит сам компьютер. Готовое храним на диске.
 // Произношение для корейского, японской азбуки, греческого, грузинского и армянского считаем сами;
 // для японского с иероглифами и китайского ищем запись латиницей в LRCLIB.
 
-const SUB_KEYS = ["trans", "transWeb", "say"];
+const SUB_KEYS = ["trans", "say"];
 const subOn = (k) => settings.get("p:lyrics:" + k, false);
 
 // ---------- Произношение ----------
@@ -119,7 +118,7 @@ const sayAll = async (item, data, texts, ms) => {
 };
 
 // ---------- Перевод ----------
-const isRussian = (texts) => { const t = texts.join(" "), cyr = (t.match(/[а-яё]/gi) || []).length, all = (t.match(/\p{L}/gu) || []).length; return !all || cyr / all > 0.6; };
+const isRussian = (texts) => { const t = texts.join(" "), cyr = (t.match(/[а-яё]/gi) || []).length, all = (t.match(/\p{L}/gu) || []).length; return !all || (cyr / all > 0.6 && !trLangs(texts).some((l) => l === "uk" || l === "be" || l === "sr")); };
 const plainKey = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const trSpotify = async (item, data, texts) => {
   const id = /^spotify:track:(\w+)$/.exec(item.uri);
@@ -132,29 +131,15 @@ const trSpotify = async (item, data, texts) => {
   const out = texts.map((t, i) => { if (!t) return ""; const near = data.synced && l.syncType === "LINE_SYNCED" ? nearest(src, data.synced[i].t, 1200) : null; return byText.get(plainKey(t)) || (near && near.tr) || ""; });
   return out.filter(Boolean).length >= texts.filter(Boolean).length * 0.5 ? out : null;
 };
-let webEmptyUntil = 0;
-const trWeb = async (item, texts) => {
-  const key = "tr:" + idOf(item.uri), have = (await store.get(key)) || {}, bytes = (s) => new TextEncoder().encode(s).length;
-  const need = [...new Set(texts.filter((t) => t && /\p{L}/u.test(t) && !(t in have) && bytes(t) < 480))], parts = [[]];
-  for (const t of need) { const last = parts[parts.length - 1]; if (last.length && bytes(last.join("\n") + "\n" + t) > 480) parts.push([t]); else last.push(t); }
-  const ask = async (q) => {
-    const j = await (await fetch("https://api.mymemory.translated.net/get?" + new URLSearchParams({ q, langpair: "autodetect|ru" }))).json();
-    const text = (j.responseData && j.responseData.translatedText) || "";
-    if (Number(j.responseStatus) === 429 || j.quotaFinished || /^MYMEMORY WARNING/i.test(text)) { webEmptyUntil = Date.now() + 3600e3; throw new Error("на сегодня лимит переводов закончился"); }
-    if (Number(j.responseStatus) !== 200) throw new Error(j.responseDetails || "HTTP " + j.responseStatus);
-    return text;
-  };
-  let note = "", fresh = false;
-  if (need.length && Date.now() < webEmptyUntil) note = "лимит переводов на сегодня закончился";
-  else if (need.length) try {
-    for (const p of parts) {
-      const l = (await ask(p.join("\n"))).split(/\r?\n/).map((x) => x.trim());
-      // Сервис иногда склеивает строки: тогда каждую спрашиваем отдельно
-      if (l.length === p.length) p.forEach((t, i) => (have[t] = l[i])); else for (const t of p) have[t] = (await ask(t)).trim();
-      fresh = true;
-    }
+// Чего нет у Spotify, переводит сам компьютер (src/core/47-translate.js). Готовое храним на диске
+const trLocal = async (item, texts) => {
+  const key = "to:" + idOf(item.uri), have = (await store.get(key)) || {}, need = [...new Set(texts.filter((t) => t && /\p{L}/u.test(t) && !(t in have)))];
+  let note = "";
+  if (need.length) try {
+    const r = await R.translate(need, (t) => lyrics.events.emit("tr", t));
+    note = r.note;
+    if (!note) { need.forEach((t, i) => (have[t] = r.lines[i])); store.set(key, have).catch(() => {}); }
   } catch (e) { note = e.message; warn("перевод", e); }
-  if (fresh) store.set(key, have).catch(() => {});
   return { lines: texts.map((t) => have[t] || ""), note };
 };
 
@@ -171,18 +156,18 @@ lyrics.layers = (item, data, ms) => {
     if (subOn("trans") && !out.russian) {
       out.tr = await trSpotify(item, data, texts).catch((e) => { warn("перевод Spotify", e); return null; });
       if (out.tr) out.from = "перевод Spotify";
-      else if (subOn("transWeb")) {
-        const w = await trWeb(item, texts);
-        if (w.lines.some(Boolean)) { out.tr = w.lines; out.from = "перевод MyMemory"; }
+      else {
+        const w = await trLocal(item, texts);
+        if (w.lines.some(Boolean)) { out.tr = w.lines; out.from = "перевод на компьютере"; }
         out.note = w.note;
-      } else out.note = "none";
+      }
       // Перевод, который повторяет строку, не нужен
       if (out.tr) out.tr = out.tr.map((x, i) => (plainKey(x) === plainKey(texts[i]) ? "" : x));
     }
     return out;
   })();
   subCache.set(key, p);
-  p.then((x) => { if (x.note && x.note !== "none") subCache.delete(key); }, () => subCache.delete(key));
+  p.then((x) => { if (x.note) subCache.delete(key); }, () => subCache.delete(key));
   if (subCache.size > 20) subCache.delete(subCache.keys().next().value);
   return p;
 };

@@ -1012,6 +1012,83 @@ namespace RaffertyAudio
 
     // ---------- Модуль ----------
 
+    // Файлы переводчика для страницы: движок лежит внутри модуля, модели качаем у Mozilla один раз и храним
+    // на диске. Адрес страница не выбирает: только путь к модели в хранилище Firefox Translations.
+    static class Translate
+    {
+        const string Base = "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/";
+        static readonly System.Text.RegularExpressions.Regex Model = new System.Text.RegularExpressions.Regex(@"^models/[a-z_]{2,8}-[a-z_]{2,8}/[A-Za-z0-9_-]{4,80}/exported/[A-Za-z0-9._-]{4,80}\.gz$");
+        static readonly Dictionary<string, object> Locks = new Dictionary<string, object>();
+
+        public static void Serve(TcpClient c, Stream s, string f, string origin)
+        {
+            c.SendTimeout = 30000;
+            if (f == "engine.js.gz" || f == "engine.wasm.gz")
+            {
+                using (var r = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(f))
+                {
+                    if (r == null) { Program.Reply(s, "404 Not Found", "{\"ok\":false}", origin); return; }
+                    Program.ReplyHead(s, origin, r.Length); r.CopyTo(s); return;
+                }
+            }
+            bool list = f == "db/models.json";
+            if (!list && (!Model.IsMatch(f) || f.Contains(".."))) { Program.Reply(s, "400 Bad Request", "{\"ok\":false}", origin); return; }
+            string file = Path.Combine(Program.Home, "translate", f.Replace('/', Path.DirectorySeparatorChar));
+            object gate; lock (Locks) { if (!Locks.TryGetValue(f, out gate)) Locks[f] = gate = new object(); }
+            lock (gate)
+            {
+                var have = new FileInfo(file);
+                if (have.Exists && (!list || DateTime.UtcNow - have.LastWriteTimeUtc < TimeSpan.FromDays(30))) { Send(s, file, origin); return; }
+                bool started = false;
+                try { Download(s, f, file, origin, ref started); }
+                catch (Exception e)
+                {
+                    Program.Log("переводчик: " + f + ": " + e.Message);
+                    if (started) return;   // страница увидит, что файл пришёл не целиком
+                    if (have.Exists) Send(s, file, origin); else Program.Reply(s, "502 Bad Gateway", "{\"ok\":false}", origin);
+                }
+            }
+        }
+
+        static void Send(Stream s, string file, string origin)
+        {
+            using (var r = File.OpenRead(file)) { Program.ReplyHead(s, origin, r.Length); r.CopyTo(s); }
+        }
+
+        // Отдаём странице по мере скачивания: она показывает, сколько уже пришло
+        static void Download(Stream s, string f, string file, string origin, ref bool started)
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            if (ServicePointManager.DefaultConnectionLimit < 8) ServicePointManager.DefaultConnectionLimit = 8;
+            var q = (HttpWebRequest)WebRequest.Create(Base + f);
+            q.UserAgent = "rafferty"; q.Timeout = 15000; q.ReadWriteTimeout = 30000; q.AllowAutoRedirect = false;
+            string tmp = file + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            using (var r = (HttpWebResponse)q.GetResponse())
+            {
+                long want = r.ContentLength, got = 0;
+                if (r.StatusCode != HttpStatusCode.OK || want <= 0 || want > 120L * 1024 * 1024) throw new Exception("ответ " + (int)r.StatusCode + ", размер " + want);
+                started = true;
+                bool page = true;
+                Program.ReplyHead(s, origin, want);
+                using (var from = r.GetResponseStream())
+                using (var to = File.Create(tmp))
+                {
+                    var b = new byte[81920]; int n;
+                    while ((n = from.Read(b, 0, b.Length)) > 0)
+                    {
+                        to.Write(b, 0, n); got += n;
+                        // Страницу могли закрыть: докачиваем всё равно, пригодится в следующий раз
+                        if (page) try { s.Write(b, 0, n); } catch { page = false; }
+                    }
+                }
+                if (got != want) { File.Delete(tmp); throw new Exception("пришло " + got + " из " + want); }
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(tmp, file);
+            }
+        }
+    }
+
     // Пока Spotify свёрнут, память ему почти не нужна: возвращаем её Windows. Первый раз через три минуты
     // (вдруг свернули на секунду), потом не чаще раза в десять минут и только если он снова набрал лишнего.
     static class AutoTrim
@@ -1048,7 +1125,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "10";
+        public const string Version = "11";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1486,6 +1563,7 @@ namespace RaffertyAudio
                         else { string saved = ReadText(file); Reply(s, "200 OK", saved.Length > 0 ? saved : "{}", origin); }
                         return;
                     }
+                    else if (path == "/translate") { string v; Args(query).TryGetValue("f", out v); Translate.Serve(c, s, v ?? "", origin); return; }
                     else if (path == "/picture" && method == "POST")
                     {
                         // Картинка из Rafferty («Итоги года») в «Изображения\Rafferty». Только PNG и только туда.
@@ -1623,7 +1701,14 @@ namespace RaffertyAudio
             return "";
         }
 
-        static void Reply(Stream s, string status, string body, string origin)
+        public static void ReplyHead(Stream s, string origin, long length)
+        {
+            byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Expose-Headers: Content-Length\r\nVary: Origin\r\n" +
+                "Content-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + length + "\r\n\r\n");
+            s.Write(h, 0, h.Length);
+        }
+
+        public static void Reply(Stream s, string status, string body, string origin)
         {
             var sb = new StringBuilder();
             sb.Append("HTTP/1.1 ").Append(status).Append("\r\n");

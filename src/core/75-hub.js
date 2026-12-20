@@ -549,14 +549,18 @@ function updatesSection(row) {
   const toggleBox = h("div");
   const checkBtn = ui.button("Проверить сейчас", async () => {
     try {
-      await fetch(URL_ + "/update", { cache: "no-store" });
-      R.toast("Проверяю обновления…");
-      for (let i = 0; i < 40; i++) { await sleep(1500); const j = await load(); if (j && !j.updating) break; }
+      busy = true; fails = 0; checkBtn.disabled = true;
+      info.textContent = "Проверяю…";
+      for (let i = 0; ; i++) { try { await fetch(URL_ + "/update", { cache: "no-store" }); break; } catch (e) { if (i > 3) throw e; await sleep(1500); } }
+      for (let i = 0; i < 80; i++) { await sleep(1500); const j = await load(); if (j && !j.updating) break; }
     } catch { R.toast("Модуль Rafferty не запущен", { kind: "err" }); }
+    finally { busy = false; checkBtn.disabled = false; load(); }
   }, { iconName: "pulse" });
+  let busy = false, fails = 0;
   const load = async () => {
     try {
       const j = await (await fetch(URL_ + "/status", { cache: "no-store" })).json();
+      fails = 0;
       const newer = j.installed && j.installed !== R.version && j.installed.localeCompare(R.version, undefined, { numeric: true }) > 0;
       info.textContent = (j.updating ? "Идёт проверка… " : "") +
         (newer ? `Скачана версия ${j.installed}: перезапустите Spotify, чтобы она заработала. ` : `Сейчас работает ${R.version}. `) +
@@ -569,6 +573,8 @@ function updatesSection(row) {
       } else toggleBox.replaceChildren(h("span", { class: "raf-muted" }, "обновите модуль"));
       return j;
     } catch {
+      // Пока ставится новая версия, модуль перезапускается. Пишем, что его нет, только если он так и не вернулся
+      if (++fails < (busy ? 20 : 4)) { info.textContent = busy ? "Проверяю… Модуль перезапускается, это несколько секунд." : "Жду модуль Rafferty…"; if (!busy) setTimeout(() => info.isConnected && load(), 2000); return null; }
       info.textContent = "Модуль Rafferty не запущен: автообновление не работает. Запустите «rafferty-spotify audio» или переустановите через RaffertySetup.exe.";
       toggleBox.replaceChildren();
       return null;
