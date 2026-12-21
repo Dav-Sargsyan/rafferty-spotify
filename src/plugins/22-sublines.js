@@ -118,14 +118,15 @@ const sayAll = async (item, data, texts, ms) => {
 };
 
 // ---------- Перевод ----------
-const isRussian = (texts) => { const t = texts.join(" "), cyr = (t.match(/[а-яё]/gi) || []).length, all = (t.match(/\p{L}/gu) || []).length; return !all || (cyr / all > 0.6 && !trLangs(texts).some((l) => l === "uk" || l === "be" || l === "sr")); };
+// Песня уже на языке, на который переводим
+const isRussian = (texts) => { if (EN) { const l = trLangs(texts).filter(Boolean); return !l.length || l.filter((x) => x === "en").length / l.length > 0.6; } const t = texts.join(" "), cyr = (t.match(/[а-яё]/gi) || []).length, all = (t.match(/\p{L}/gu) || []).length; return !all || (cyr / all > 0.6 && !trLangs(texts).some((l) => l === "uk" || l === "be" || l === "sr")); };
 const plainKey = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const trSpotify = async (item, data, texts) => {
   const id = /^spotify:track:(\w+)$/.exec(item.uri);
   if (!id || spotifyLyricsBlocked) return null;
   const r = await R.spotifyFetch(`https://spclient.wg.spotify.com/color-lyrics/v2/track/${id[1]}?format=json&vocalRemoval=false&market=from_token`);
   if (!r.ok) return null;
-  const l = (await r.json()).lyrics || {}, alt = (l.alternatives || []).find((x) => /^ru/i.test(x.language || ""));
+  const l = (await r.json()).lyrics || {}, alt = (l.alternatives || []).find((x) => (EN ? /^en/i : /^ru/i).test(x.language || ""));
   if (!alt || !alt.lines || !l.lines) return null;
   const val = (x) => (typeof x === "string" ? x : (x && x.words) || ""), src = l.lines.map((x, i) => ({ t: Number(x.startTimeMs) || 0, key: plainKey(x.words), tr: val(alt.lines[i]) })), byText = new Map(src.map((x) => [x.key, x.tr]));
   const out = texts.map((t, i) => { if (!t) return ""; const near = data.synced && l.syncType === "LINE_SYNCED" ? nearest(src, data.synced[i].t, 1200) : null; return byText.get(plainKey(t)) || (near && near.tr) || ""; });
@@ -133,7 +134,7 @@ const trSpotify = async (item, data, texts) => {
 };
 // Чего нет у Spotify, переводит сам компьютер (src/core/47-translate.js). Готовое храним на диске
 const trLocal = async (item, texts) => {
-  const key = "to:" + idOf(item.uri), have = (await store.get(key)) || {}, need = [...new Set(texts.filter((t) => t && /\p{L}/u.test(t) && !(t in have)))];
+  const key = (EN ? "to-en:" : "to:") + idOf(item.uri), have = (await store.get(key)) || {}, need = [...new Set(texts.filter((t) => t && /\p{L}/u.test(t) && !(t in have)))];
   let note = "";
   if (need.length) try {
     const r = await R.translate(need, (t) => lyrics.events.emit("tr", t));

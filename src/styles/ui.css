@@ -296,4 +296,7 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
 
 /* Угол под кнопками окна: гасим затемнение Spotify (src/plugins/40-style.js) */
 #raf-wincorner { position: fixed; z-index: 2147483000; top: 0; right: 0; width: calc(135px / (var(--zoom-level, 100) / 100)); height: calc(64px / (var(--zoom-level, 100) / 100)); pointer-events: none; -webkit-backdrop-filter: brightness(2.15) !important; backdrop-filter: brightness(2.15) !important; }
-#raf-wincorner[hidden], html:is(:fullscreen, :has(:fullscreen)) #raf-wincorner { display: none; }
+/* Никаких :has() на html и body: из-за них Chrome пересчитывает стили всего Spotify при любом изменении страницы */
+#raf-wincorner:is([hidden], .is-full) { display: none; }
+/* Под открытыми текстами Spotify не видно: не тратим на него кадры */
+html.raf-ly-cover #main { content-visibility: hidden; }

@@ -486,7 +486,7 @@ namespace RaffertyAudio
             for (int lo = 0, hi = lines.Count - 1; lo <= hi;) { int mid = (lo + hi) / 2; if (lines[mid].T <= pos) { i = mid; lo = mid + 1; } else hi = mid - 1; }
             bool hide = ShouldHide();
             string main, sub, after;
-            if (moving) { main = "Перетащите текст сюда"; sub = "Закончить: правая кнопка мыши"; after = ""; }
+            if (moving) { main = Lang.T("Drag the text here", "Перетащите текст сюда"); sub = Lang.T("Right-click when done", "Закончить: правая кнопка мыши"); after = ""; }
             else if (hide) { main = sub = after = ""; }
             else
             {

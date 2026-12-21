@@ -39,6 +39,27 @@ const stageWords = (text, dur, { anim, marks, rows }) => {
   const line = (ids) => ids.flatMap((i, k) => (k ? [" ", word(i)] : [word(i)]));
   return rows ? rows.map(([size, ids]) => h("span", { class: "raf-ly-row", style: { fontSize: size.toFixed(1) + "px" } }, line(ids))) : line(words.map((_, i) => i));
 };
+// Поющуюся строку делим на буквы, чтобы они загорались по одной, а потом собираем обратно: лишние
+// элементы держим только у одной строки. Арабские, индийские и подобные буквы меняют форму рядом
+// с соседями, такие слова зажигаем целиком.
+const JOINED = /[\u0590-\u109f\u1780-\u17ff\ufb1d-\ufefc]|\p{M}/u;
+const lightLine = (el) => {
+  const box = el.querySelector(".raf-ly-text");
+  if (!box || el._lit) return;
+  const cut = (text, at, all) => (JOINED.test(text) ? [text] : [...text]).map((c, k, l) => (/^\s+$/.test(c) ? c : h("i", { style: { "--x": ((at + k + 0.5) / (all || l.length)).toFixed(3) } }, c)));
+  const words = [...box.querySelectorAll(".raf-ly-w")];
+  el._lit = true;
+  if (words.length) return words.forEach((w) => { if (!w.firstElementChild) w.replaceChildren(...cut(w.textContent, 0, 0)); });
+  const text = box.textContent, all = [...text].length || 1;
+  let at = 0;
+  box.replaceChildren(...text.split(/(\s+)/).flatMap((w) => { const r = cut(w, at, all); at += [...w].length; return r; }));
+};
+const unlightLine = (el) => {
+  if (!el._lit) return;
+  el._lit = false;
+  const words = el.querySelectorAll(".raf-ly-w"), box = el.querySelector(".raf-ly-text");
+  if (words.length) words.forEach((w) => { w.textContent = w.textContent; }); else if (box) box.textContent = box.textContent;
+};
 // Крупные строки: сколько рядов взять, чтобы каждый растянулся на ширину и буквы вышли самыми большими
 const stageRows = (words, font, { width, room, max }) => {
   const g = (stageRows.cv ||= document.createElement("canvas").getContext("2d"));
@@ -134,9 +155,12 @@ const stageGrain = () => stageCanvas(180, 180, (g) => {
 
 // Полоса, которая идёт вместе с песней. Не CSS-переход: у скрытого элемента он сразу встаёт в конец,
 // и полоса появлялась заполненной. Эта анимация знает своё время, даже пока её не видно.
+const onScreen = (el) => el.isConnected && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
 const runWithSong = (el, from) => {
   const s = player.state, d = player.duration();
   let a = el._song;
+  // Невидимое видеокарта не двигает, и браузер считал бы каждый его кадр на процессоре
+  if (!onScreen(el)) { if (a) { a.cancel(); el._song = null; } return; }
   if (!a || a._d !== d || a.playState === "idle") {
     if (a) a.cancel();
     a = el._song = el.animate([{ transform: from }, { transform: "none" }], { duration: Math.max(1, d), fill: "both" });
@@ -256,15 +280,22 @@ const lyricStage = (ctx, api) => {
 
   const tick = () => {
     const p = player.position(), d = player.duration(), k = d ? clamp(p / d, 0, 1) : 0;
-    for (const t of e.trans) { t.cur.textContent = fmtTime(p); t.left.textContent = "-" + fmtTime(Math.max(0, d - p)); }
+    for (const t of e.trans) { setText(t.cur, fmtTime(p)); setText(t.left, "-" + fmtTime(Math.max(0, d - p))); }
+    settle();
     if (e.tapeA) { e.tapeA.style.scale = String((104 - 42 * k) / 104); e.tapeB.style.scale = String((62 + 42 * k) / 104); }
+  };
+  // Раз в секунду и сразу после движения мыши: что появилось — запускаем, что скрылось — останавливаем
+  const settle = () => {
+    const s = player.state, live = !!s && !s.isPaused;
+    for (const { run } of e.trans) if (!!run._song !== onScreen(run)) runWithSong(run, "translateX(-100%)");
+    if (bars.length) { const show = live && on() && onScreen(e.bars); if (show !== (bars[0].playState === "running")) for (const a of bars) { if (show) { a.currentTime = player.position(); a.play(); } else a.pause(); } }
   };
   const progress = () => {
     const s = player.state, p = player.position(), paused = !s || s.isPaused;
     for (const { run } of e.trans) runWithSong(run, "translateX(-100%)");
     tick();
     for (const b of [...e.trans.map((t) => t.play), e.quick]) if (b) b.replaceChildren(icon(paused ? "play" : "pause", 24));
-    for (const a of bars) { a.currentTime = p; a.playbackRate = (s && s.speed) || 1; paused ? a.pause() : a.play(); }
+    for (const a of bars) { a.currentTime = p; a.playbackRate = (s && s.speed) || 1; paused || !on() || !onScreen(e.bars) ? a.pause() : a.play(); }
     paint();
   };
 
@@ -305,6 +336,7 @@ const lyricStage = (ctx, api) => {
   const wake = () => {
     const root = api.root();
     if (!root) return;
+    if (root.classList.contains("is-idle")) setTimeout(settle, 90);
     root.classList.remove("is-idle"); clearTimeout(idleT);
     if (on()) idleT = setTimeout(() => { const r = api.root(); if (r && on() && !api.editing() && !r.querySelector(":is(.raf-ly-top, .raf-lp-strip) :is(:focus-visible, :hover)")) r.classList.add("is-idle"); }, 2600);
   };
@@ -348,7 +380,7 @@ const lyricStage = (ctx, api) => {
   };
   const size = () => { const r = api.root(); if (r) r.style.setProperty("--u", String(is("lay", "bottom") ? clamp((innerHeight - 330) / 1030, 0.26, 0.56) : clamp((innerHeight - 220) / 1030, 0.28, 0.622))); };
   return {
-    el, back, strip: strip.el, on, plan, paint, progress, tick, song, wake, line, size, paintTones, tone,
+    el, back, strip: strip.el, on, plan, paint, progress, tick, settle, song, wake, line, size, paintTones, tone,
     get modes() { return e.trans; },
     anchor: () => (!on() ? 0.4 : is("lay", "bottom") && !is("card", "mini", "none") ? 0.84 : is("lay", "flow") ? 0.5 : is("card", "none") ? 0.47 : 0.54),
     attrs: (root) => { for (const k of Object.keys(STAGE_OPTIONS)) root.dataset[k] = ctx.get(k); },

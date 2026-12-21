@@ -27,10 +27,17 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Rafferty Setup")]
 [assembly: AssemblyProduct("Rafferty for Spotify")]
-[assembly: AssemblyDescription("Установщик Rafferty для Spotify Desktop")]
+[assembly: AssemblyDescription("Rafferty installer for Spotify Desktop")]
 
 namespace Rafferty.Setup
 {
+    // Русский — в русской Windows, во всех остальных английский
+    static class Lang
+    {
+        static readonly bool Ru = Array.IndexOf(new[] { "ru", "be" }, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) >= 0;
+        public static string T(string en, string ru) { return Ru ? ru : en; }
+    }
+
     static class Core
     {
         public const string Repo = "Dav-Sargsyan/rafferty-spotify";
@@ -112,7 +119,7 @@ namespace Rafferty.Setup
                     string rel = e.FullName.Replace('/', '\\');
                     if (rel.Length == 0 || rel.EndsWith("\\")) continue;
                     string to = Path.GetFullPath(Path.Combine(Home, rel));
-                    if (!to.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception("Подозрительный путь в архиве: " + e.FullName);
+                    if (!to.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception(Lang.T("Suspicious path in the archive: ", "Подозрительный путь в архиве: ") + e.FullName);
                     Directory.CreateDirectory(Path.GetDirectoryName(to));
                     for (int i = 0; ; i++)
                     {
@@ -208,7 +215,7 @@ namespace Rafferty.Setup
         public static int RunScript(string args, Action<string> log)
         {
             string ps1 = Path.Combine(Home, "rafferty.ps1");
-            if (!File.Exists(ps1)) throw new Exception("Не найден " + ps1);
+            if (!File.Exists(ps1)) throw new Exception(Lang.T("Not found: ", "Не найден ") + ps1);
             // rafferty.ps1 сам переключает вывод на UTF-8, когда он перенаправлен
             ProcessStartInfo si = new ProcessStartInfo("powershell.exe",
                 "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" " + args);
@@ -239,19 +246,19 @@ namespace Rafferty.Setup
         public static void Install(bool restartSpotify, Action<string> step, Action<string> log)
         {
             if (!SpotifyInstalled())
-                throw new Exception("Spotify не найден. Установите его с spotify.com/download (версия из Microsoft Store не подходит) и запустите установщик снова.");
+                throw new Exception(Lang.T("Spotify was not found. Install it from spotify.com/download (the Microsoft Store version will not work) and run this installer again.", "Spotify не найден. Установите его с spotify.com/download (версия из Microsoft Store не подходит) и запустите установщик снова."));
             string version = PackageVersion();
             bool autostart = InstalledVersion() == null || Autostarts();   // выключенный человеком автозапуск не возвращаем
-            step("Готовлю место…");
+            step(Lang.T("Getting ready…", "Готовлю место…"));
             KillAudio();
-            step("Копирую файлы…");
+            step(Lang.T("Copying files…", "Копирую файлы…"));
             Extract();
             AddCommand();
             Register(version);
-            step(restartSpotify ? "Добавляю в Spotify, он перезапустится…" : "Добавляю в Spotify…");
+            step(restartSpotify ? Lang.T("Adding to Spotify, it will restart…", "Добавляю в Spotify, он перезапустится…") : Lang.T("Adding to Spotify…", "Добавляю в Spotify…"));
             int code = RunScript("install" + (restartSpotify ? "" : " -NoKill"), log);
-            if (code != 0) throw new Exception("Установка в Spotify не удалась (код " + code + ").");
-            step("Почти готово…");
+            if (code != 0) throw new Exception(Lang.T("Could not install into Spotify (code ", "Установка в Spotify не удалась (код ") + code + ").");
+            step(Lang.T("Almost done…", "Почти готово…"));
             RunScript(autostart ? "autostart" : "autostart-off", log);
         }
 
@@ -259,11 +266,11 @@ namespace Rafferty.Setup
         {
             if (File.Exists(Path.Combine(Home, "rafferty.ps1")))
             {
-                step("Возвращаю Spotify в исходный вид…");
+                step(Lang.T("Restoring Spotify…", "Возвращаю Spotify в исходный вид…"));
                 int code = RunScript("uninstall", log);
-                if (code != 0) throw new Exception("Не удалось снять патч со Spotify (код " + code + ").");
+                if (code != 0) throw new Exception(Lang.T("Could not restore Spotify (code ", "Не удалось снять патч со Spotify (код ") + code + ").");
             }
-            step("Удаляю файлы…");
+            step(Lang.T("Removing files…", "Удаляю файлы…"));
             KillAudio();
             RemoveCommand();
             Unregister();
@@ -458,7 +465,7 @@ namespace Rafferty.Setup
 
     class CloseButton : Soft
     {
-        public CloseButton() : base("Закрыть") { AccessibleRole = AccessibleRole.PushButton; }
+        public CloseButton() : base(Lang.T("Close", "Закрыть")) { AccessibleRole = AccessibleRole.PushButton; }
         protected override float Target() { return Hover ? 1 : 0; }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -509,7 +516,7 @@ namespace Rafferty.Setup
         readonly bool uninstallMode;
         readonly string pkgVersion = Core.PackageVersion();
         readonly string installed = Core.InstalledVersion();
-        readonly SwitchRow restart = new SwitchRow("Сразу перезапустить Spotify");
+        readonly SwitchRow restart = new SwitchRow(Lang.T("Restart Spotify now", "Сразу перезапустить Spotify"));
         readonly PillButton main = new PillButton("");
         readonly CloseButton close = new CloseButton();
         readonly Bar bar = new Bar();
@@ -523,7 +530,7 @@ namespace Rafferty.Setup
         public SetupForm(bool uninstall)
         {
             uninstallMode = uninstall;
-            Text = uninstall ? "Удаление Rafferty" : "Установка Rafferty";
+            Text = uninstall ? Lang.T("Remove Rafferty", "Удаление Rafferty") : Lang.T("Rafferty Setup", "Установка Rafferty");
             AutoScaleMode = AutoScaleMode.None;           // размеры считаем сами, см. Place
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -569,18 +576,18 @@ namespace Rafferty.Setup
             restart.Visible = rows;
             bar.Visible = s == Stage.Working;
             details.Visible = s == Stage.Working || s == Stage.Failed;
-            details.Text = logBox.Visible ? "Скрыть подробности" : "Подробнее";
+            details.Text = logBox.Visible ? Lang.T("Hide details", "Скрыть подробности") : Lang.T("Details", "Подробнее");
             close.Enabled = main.Enabled = s != Stage.Working;
             switch (s)
             {
-                case Stage.Ready: main.Text = uninstallMode ? "Удалить" : installed == null ? "Установить" : installed == pkgVersion ? "Переустановить" : "Обновить"; break;
-                case Stage.NoSpotify: main.Text = "Скачать Spotify"; break;
-                case Stage.Working: main.Text = uninstallMode ? "Удаляю" : "Устанавливаю"; break;
-                case Stage.Failed: main.Text = "Повторить"; break;
-                case Stage.Finished: main.Text = "Готово"; break;
+                case Stage.Ready: main.Text = uninstallMode ? Lang.T("Remove", "Удалить") : installed == null ? Lang.T("Install", "Установить") : installed == pkgVersion ? Lang.T("Reinstall", "Переустановить") : Lang.T("Update", "Обновить"); break;
+                case Stage.NoSpotify: main.Text = Lang.T("Download Spotify", "Скачать Spotify"); break;
+                case Stage.Working: main.Text = uninstallMode ? Lang.T("Removing", "Удаляю") : Lang.T("Installing", "Устанавливаю"); break;
+                case Stage.Failed: main.Text = Lang.T("Try again", "Повторить"); break;
+                case Stage.Finished: main.Text = Lang.T("Done", "Готово"); break;
             }
-            status = text ?? (s == Stage.NoSpotify ? "Сначала установите Spotify с официального сайта. Версия из Microsoft Store не подойдёт."
-                : s == Stage.Ready && uninstallMode ? "Spotify станет таким, каким был до установки." : "");
+            status = text ?? (s == Stage.NoSpotify ? Lang.T("First install Spotify from its official site. The Microsoft Store version will not work.", "Сначала установите Spotify с официального сайта. Версия из Microsoft Store не подойдёт.")
+                : s == Stage.Ready && uninstallMode ? Lang.T("Spotify will look the way it did before.", "Spotify станет таким, каким был до установки.") : "");
             AccessibleDescription = status;
             Invalidate();
         }
@@ -596,7 +603,7 @@ namespace Rafferty.Setup
         {
             logBox.Visible = show;
             ClientSize = new Size(ClientSize.Width, (int)((show ? H + LogH : H) * K));
-            details.Text = show ? "Скрыть подробности" : "Подробнее";
+            details.Text = show ? Lang.T("Hide details", "Скрыть подробности") : Lang.T("Details", "Подробнее");
         }
 
         // Человек поставил Spotify и вернулся: продолжаем без перезапуска установщика
@@ -648,7 +655,7 @@ namespace Rafferty.Setup
                 p.Transform(m);
                 using (SolidBrush w = new SolidBrush(Color.White)) g.FillPath(w, p);
             }
-            string v = uninstallMode || installed == null || installed == pkgVersion ? "Версия " + (uninstallMode && installed != null ? installed : pkgVersion) : installed + " обновится до " + pkgVersion;
+            string v = uninstallMode || installed == null || installed == pkgVersion ? Lang.T("Version ", "Версия ") + (uninstallMode && installed != null ? installed : pkgVersion) : installed + Lang.T(" will be updated to ", " обновится до ") + pkgVersion;
             using (Font f = Ui.Font(13.5f * k, false)) Ui.Center(g, v, f, Palette.Sub, new RectangleF(0, 168 * k, W * k, 24 * k));
             if (status.Length > 0)
                 using (Font f = Ui.Font(15 * k, false)) Ui.Center(g, status, f, stage == Stage.Failed ? Palette.Err : Palette.Text, new RectangleF(40 * k, (stage == Stage.Working ? 236 : 218) * k, (W - 80) * k, (stage == Stage.Working ? 50 : 106) * k));
@@ -673,7 +680,7 @@ namespace Rafferty.Setup
 
         void Go()
         {
-            Set(Stage.Working, "Начинаю…");
+            Set(Stage.Working, Lang.T("Starting…", "Начинаю…"));
             bool rs = restart.Checked;
             Thread t = new Thread(delegate()
             {
@@ -701,7 +708,7 @@ namespace Rafferty.Setup
             }
             ShowLog(false);
             deleteHome = uninstallMode;
-            Set(Stage.Finished, uninstallMode ? "Rafferty удалён" : restart.Checked ? "Установлено\nНажмите на слово rafferty вверху Spotify" : "Установлено\nRafferty появится, когда вы снова откроете Spotify");
+            Set(Stage.Finished, uninstallMode ? Lang.T("Rafferty is removed", "Rafferty удалён") : restart.Checked ? Lang.T("Installed\nClick the word rafferty at the top of Spotify", "Установлено\nНажмите на слово rafferty вверху Spotify") : Lang.T("Installed\nRafferty will appear when you open Spotify again", "Установлено\nRafferty появится, когда вы снова откроете Spotify"));
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -734,7 +741,7 @@ namespace Rafferty.Setup
             using (Stream pkg = Core.Package()) hasPackage = pkg != null;
             if (!hasPackage && !uninstall)
             {
-                MessageBox.Show("Установщик собран без архива Rafferty. Скачайте RaffertySetup.exe со страницы релизов:\nhttps://github.com/" + Core.Repo + "/releases", "Rafferty", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(Lang.T("This installer has no Rafferty inside. Download RaffertySetup.exe from the releases page:\nhttps://github.com/", "Установщик собран без архива Rafferty. Скачайте RaffertySetup.exe со страницы релизов:\nhttps://github.com/") + Core.Repo + "/releases", "Rafferty", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 2;
             }
             if (quiet)

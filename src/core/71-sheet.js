@@ -91,5 +91,5 @@ ui.chips = (list, value, onPick) => {
 };
 ui.when = (t) => {
   const day = (x) => new Date(x).setHours(0, 0, 0, 0), d = Math.round((day(Date.now()) - day(t)) / 864e5);
-  return d <= 0 ? "сегодня" : d === 1 ? "вчера" : new Date(t).toLocaleDateString("ru", { day: "numeric", month: "long", ...(d > 300 ? { year: "numeric" } : {}) });
+  return d <= 0 ? "сегодня" : d === 1 ? "вчера" : new Date(t).toLocaleDateString(LANG, { day: "numeric", month: "long", ...(d > 300 ? { year: "numeric" } : {}) });
 };

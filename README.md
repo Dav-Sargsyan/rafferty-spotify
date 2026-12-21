@@ -1,199 +1,203 @@
 <p align="center">
-  <img src="docs/hero.webp" width="100%" alt="Spotify с темой «Остров»: плеер парит над страницей, фон светится цветами обложки">
+  <img src="docs/hero.webp" width="100%" alt="Spotify with the Island theme: the player floats above the page and the background glows with the colors of the cover">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Dav-Sargsyan/rafferty-spotify/releases/latest/download/RaffertySetup.exe"><img src="docs/download.png" height="54" alt="Скачать для Windows"></a>
+  <a href="https://github.com/Dav-Sargsyan/rafferty-spotify/releases/latest/download/RaffertySetup.exe"><img src="docs/download.png" height="54" alt="Download for Windows"></a>
 </p>
 
 <p align="center">
-  Бесплатно, для Windows 10 и 11. Ставится за несколько секунд и обновляется сам.
+  Free, for Windows 10 and 11. Installs in a few seconds and updates itself.
+</p>
+
+<p align="center"><a href="README.ru.md">Русский</a></p>
+
+<br>
+
+<h2 align="center">Five looks for one Spotify</h2>
+
+<p align="center">
+  Themes change the whole window, not just the colors.
+</p>
+
+<p align="center">
+  <img src="docs/themes.webp" width="100%" alt="The Island, Vinyl, 98, Commander and Risograph themes replace one another">
+</p>
+
+Island glows with the colors of the cover. In Vinyl your song spins on a record. 98 and Commander bring back the computer you grew up with, and Risograph turns Spotify into a printed poster. There are 15 more color themes and one of your own, with any color, font and background picture.
+
+<br>
+
+<h2 align="center">Fullscreen lyrics</h2>
+
+<p align="center">
+  Lines light up with the voice. Click any of them and the song jumps there.
+</p>
+
+<p align="center">
+  <img src="docs/lyrics.webp" width="100%" alt="Song lyrics on the whole screen next to the cover and controls">
+</p>
+
+Change the font, background, size and layout right on top of the text: click what you want to change. Each line can have a translation and pronunciation under it. There are ready scenes too: vinyl, cassette, polaroid, poster, snow and rain, where words appear with the voice.
+
+<br>
+
+<h2 align="center">My Wave</h2>
+
+<p align="center">
+  An endless stream for your taste. Pick a mood, an activity or a genre,<br>and the wave mixes your favorites with new music, learning from your likes and skips.
+</p>
+
+<p align="center">
+  <img src="docs/wave.webp" width="100%" alt="My Wave: choosing a mood, activity and genre">
 </p>
 
 <br>
 
-<h2 align="center">Пять обликов одного Spotify</h2>
+<h2 align="center">Louder and cleaner</h2>
 
 <p align="center">
-  Темы меняют не только цвета, а всё окно целиком.
+  Volume up to 400% without crackling, a ten-band equalizer,<br>bass boost, concert hall reverb and 8D sound for headphones.
 </p>
 
 <p align="center">
-  <img src="docs/themes.webp" width="100%" alt="Темы Остров, Винил, 98, Командир и Ризограф сменяют друг друга">
-</p>
-
-«Остров» светится цветами обложки. В «Виниле» песня крутится на пластинке. «98» и «Командир» возвращают компьютер из детства, а «Ризограф» превращает Spotify в печатную афишу. Есть ещё 15 цветовых тем и своя: с любым цветом, шрифтом и картинкой на фоне.
-
-<br>
-
-<h2 align="center">Тексты на весь экран</h2>
-
-<p align="center">
-  Строки загораются вместе с голосом. Нажмите на любую, и песня перемотается к ней.
-</p>
-
-<p align="center">
-  <img src="docs/lyrics.webp" width="100%" alt="Текст песни на весь экран, рядом обложка и управление">
-</p>
-
-Шрифт, фон, размер и расположение меняются прямо поверх текста: нажмите на то, что хочется изменить. Под строкой можно включить перевод и произношение. Есть и готовые сцены: винил, кассета, полароид, афиша, снег и дождь, где слова загораются вместе с голосом.
-
-<br>
-
-<h2 align="center">Моя волна</h2>
-
-<p align="center">
-  Бесконечный поток под ваш вкус. Выберите настроение, занятие или жанр,<br>а волна смешает любимое с новым и будет учиться на лайках и пропусках.
-</p>
-
-<p align="center">
-  <img src="docs/wave.webp" width="100%" alt="Моя волна: выбор настроения, занятия и жанра">
+  <img src="docs/sound.webp" width="100%" alt="Ten-band equalizer">
 </p>
 
 <br>
 
-<h2 align="center">Громче и чище</h2>
+<h2 align="center">Nothing extra</h2>
 
 <p align="center">
-  Громкость до 400% без хрипа, эквалайзер на десять полос,<br>усилитель баса, эхо зала и 8D-звук для наушников.
+  More than twenty plugins in one menu, and each one turns off with a click.<br>
+  Compact mode leaves only the music and gives unused memory back to Windows.
 </p>
 
 <p align="center">
-  <img src="docs/sound.webp" width="100%" alt="Эквалайзер с десятью полосами">
-</p>
-
-<br>
-
-<h2 align="center">Ничего лишнего</h2>
-
-<p align="center">
-  Больше двадцати плагинов в одном меню, и каждый выключается одним нажатием.<br>
-  А в компакт-режиме остаётся только музыка: лишняя память возвращается Windows.
-</p>
-
-<p align="center">
-  <img src="docs/market.webp" width="49%" alt="Меню Rafferty со списком плагинов">
-  <img src="docs/compact.webp" width="49%" alt="Компакт-режим: обложка, название и кнопки">
+  <img src="docs/market.webp" width="49%" alt="Rafferty menu with the list of plugins">
+  <img src="docs/compact.webp" width="49%" alt="Compact mode: cover, title and buttons">
 </p>
 
 <br>
 
-## И ещё
+## There is more
 
 <table>
-  <tr><td><b>Новинки и дискография</b></td><td>Всё новое от ваших исполнителей на одной странице, а у каждого исполнителя — все релизы по годам</td></tr>
-  <tr><td><b>Текст поверх окон</b></td><td>Строка песни видна над браузером и игрой в окне и не мешает мыши</td></tr>
-  <tr><td><b>Плашка с песней</b></td><td>Обложка и название вверху экрана поверх всех окон, а под мышью кнопки «назад», «пауза» и «вперёд»</td></tr>
-  <tr><td><b>Управление из игры</b></td><td>Лайк, следующая песня и громкость с клавиатуры, даже когда Spotify свёрнут</td></tr>
-  <tr><td><b>Звук под наушники</b></td><td>Выправляет звук вашей модели по замерам, в базе больше 6000 наушников</td></tr>
-  <tr><td><b>Ровная громкость</b></td><td>Песни звучат одинаково громко, а ночной режим приглушает резкие места</td></tr>
-  <tr><td><b>Умные плейлисты</b></td><td>Наполняются сами: забытые любимые, быстрые для зала, новое от любимых или своё правило</td></tr>
-  <tr><td><b>Сортировка плейлиста</b></td><td>По темпу, энергии и тональности или с плавными переходами</td></tr>
-  <tr><td><b>Копия плейлистов</b></td><td>Помнит, что в них было, и возвращает пропавшие песни</td></tr>
-  <tr><td><b>Уже в плейлистах</b></td><td>Отмечает песни, которые у вас уже где-то лежат, и показывает, где</td></tr>
-  <tr><td><b>Перенос плейлистов</b></td><td>Из Яндекс Музыки по ссылке, из любого другого сервиса списком или файлом</td></tr>
-  <tr><td><b>Без рекламы</b></td><td>Убирает баннеры, видео и рекламу между песнями</td></tr>
-  <tr><td><b>Статистика</b></td><td>Часы музыки, любимые песни и исполнители за неделю, месяц и год. Карточка года, чтобы поделиться, и загрузка архива Spotify за прошлые годы</td></tr>
-  <tr><td><b>Честное перемешивание</b></td><td>Каждая песня ровно один раз, один исполнитель не идёт подряд</td></tr>
-  <tr><td><b>Корзина и автопропуск</b></td><td>Песни и исполнители из корзины больше не играют нигде</td></tr>
-  <tr><td><b>Чистка плейлистов</b></td><td>Находит повторы, а недоступные песни меняет на те же из другого релиза</td></tr>
-  <tr><td><b>Отрывки и закладки</b></td><td>Пропускает длинные вступления, повторяет кусок песни по кругу и запоминает любимые места</td></tr>
-  <tr><td><b>Что дальше</b></td><td>Показывает следующую песню и сколько музыки осталось в очереди</td></tr>
-  <tr><td><b>Выделение песен</b></td><td>Выделяйте сразу несколько, просто проведя мышью, и добавляйте их в плейлист одной кнопкой</td></tr>
-  <tr><td><b>Таймер сна</b></td><td>Плавно убавит звук и поставит паузу</td></tr>
-  <tr><td><b>BPM и тональность</b></td><td>Темп и тональность песни рядом со временем</td></tr>
+  <tr><td><b>New releases and discography</b></td><td>Everything new from your artists on one page, and all releases by year for every artist</td></tr>
+  <tr><td><b>Lyrics over windows</b></td><td>The current line stays visible above your browser or a windowed game and never blocks the mouse</td></tr>
+  <tr><td><b>Song bar</b></td><td>Cover and title at the top of the screen, above all windows. Point the mouse at it for back, pause and next</td></tr>
+  <tr><td><b>Game controls</b></td><td>Like, next song and volume from the keyboard, even when Spotify is minimized</td></tr>
+  <tr><td><b>Sound for your headphones</b></td><td>Corrects the sound of your model using measurements of more than 6000 headphones</td></tr>
+  <tr><td><b>Even volume</b></td><td>All songs play equally loud, and night mode softens sudden loud parts</td></tr>
+  <tr><td><b>Smart playlists</b></td><td>They fill themselves: forgotten favorites, fast songs for the gym, new music from artists you love or a rule of your own</td></tr>
+  <tr><td><b>Playlist sorting</b></td><td>By tempo, energy and key, or with smooth transitions</td></tr>
+  <tr><td><b>Playlist backup</b></td><td>Remembers what was in your playlists and brings back songs that disappeared</td></tr>
+  <tr><td><b>Already in playlists</b></td><td>Marks songs you already have somewhere and shows where</td></tr>
+  <tr><td><b>Playlist import</b></td><td>From any other service as a list or a file, and from Yandex Music by link</td></tr>
+  <tr><td><b>Ad-free</b></td><td>Removes banners, videos and ads between songs</td></tr>
+  <tr><td><b>Statistics</b></td><td>Hours of music, favorite songs and artists for the week, month and year. A year card to share, and import of your Spotify archive for past years</td></tr>
+  <tr><td><b>Fair shuffle</b></td><td>Every song exactly once, never the same artist twice in a row</td></tr>
+  <tr><td><b>Trash and auto-skip</b></td><td>Songs and artists in the trash never play again, anywhere</td></tr>
+  <tr><td><b>Playlist cleanup</b></td><td>Finds duplicates and swaps unavailable songs for the same ones from another release</td></tr>
+  <tr><td><b>Clips and bookmarks</b></td><td>Skips long intros, loops a part of a song and remembers your favorite moments</td></tr>
+  <tr><td><b>Up next</b></td><td>Shows the next song and how much music is left in the queue</td></tr>
+  <tr><td><b>Song selection</b></td><td>Select several songs by dragging the mouse and add them to a playlist with one button</td></tr>
+  <tr><td><b>Sleep timer</b></td><td>Fades the sound out and pauses</td></tr>
+  <tr><td><b>BPM and key</b></td><td>Tempo and key of each song next to its length</td></tr>
 </table>
 
-И мелочи: копирование песни со ссылкой, громкость колёсиком мыши, скрытие лишних кнопок, режим без анимаций для слабых компьютеров, свои сочетания клавиш.
+And the small things: copying a song with its link, changing the volume with the mouse wheel, hiding buttons you do not need, a mode without animations for weak computers and your own keyboard shortcuts.
 
-## Установка
+## Install
 
-1. Скачайте [RaffertySetup.exe](https://github.com/Dav-Sargsyan/rafferty-spotify/releases/latest/download/RaffertySetup.exe) и запустите.
-2. Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажмите «Подробнее», затем «Выполнить в любом случае». Оно появляется, потому что у установщика нет платной подписи.
-3. Готово. Слово **rafferty** вверху Spotify открывает меню.
+1. Download [RaffertySetup.exe](https://github.com/Dav-Sargsyan/rafferty-spotify/releases/latest/download/RaffertySetup.exe) and run it.
+2. If Windows shows a blue window saying “Windows protected your PC”, click “More info”, then “Run anyway”. It appears because the installer has no paid signature.
+3. Done. The word **rafferty** at the top of Spotify opens the menu.
 
-### Или одной командой
+### Or with one command
 
-Откройте PowerShell (нажмите «Пуск» и наберите `powershell`), вставьте строку и нажмите Enter:
+Open PowerShell (press Start and type `powershell`), paste this line and press Enter:
 
 ```powershell
 irm https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
 ```
 
-Команда скачает последнюю версию, сверит контрольную сумму, поставит Rafferty и откроет Spotify заново. Синего окна Windows при этом не будет. Удалить потом можно командой `rafferty-spotify uninstall`.
+It downloads the latest version, verifies its checksum, installs Rafferty and reopens Spotify. The blue Windows window does not appear this way. To remove it later, run `rafferty-spotify uninstall`.
 
-Нужен Spotify с [официального сайта](https://www.spotify.com/download/windows/): версия из Microsoft Store не подойдёт. Права администратора не требуются.
+You need Spotify from its [official site](https://www.spotify.com/download/windows/): the Microsoft Store version will not work. Administrator rights are not needed.
 
-## Вопросы
+The menu is in English or Russian. It follows the language of Spotify, and you can change it in Settings.
+
+## Questions
 
 <details>
-<summary><b>Что будет, когда Spotify обновится?</b></summary>
+<summary><b>What happens when Spotify updates?</b></summary>
 <br>
 
-Rafferty заметит это и вернётся сам. Если в этот момент играет музыка, он подождёт до следующего запуска Spotify.
+Rafferty notices and comes back by itself. If music is playing at that moment, it waits until the next time you start Spotify.
 </details>
 
 <details>
-<summary><b>Как обновляется Rafferty?</b></summary>
+<summary><b>How does Rafferty update?</b></summary>
 <br>
 
-Сам. При каждом запуске Spotify он смотрит, нет ли новой версии: она скачивается в фоне, проверяется контрольной суммой и включается при следующем запуске Spotify. Автообновление можно выключить в настройках.
+By itself. Every time Spotify starts, Rafferty looks for a new version, downloads it in the background, verifies its checksum and switches to it the next time Spotify starts. You can turn automatic updates off in Settings.
 </details>
 
 <details>
-<summary><b>Как удалить?</b></summary>
+<summary><b>How do I remove it?</b></summary>
 <br>
 
-Как обычную программу: «Параметры», «Приложения», «Установленные приложения», Rafferty. Если ставили через PowerShell, выполните там `rafferty-spotify uninstall`. Spotify вернётся в исходный вид.
+Like any other program: Settings, Apps, Installed apps, Rafferty. If you installed it with PowerShell, run `rafferty-spotify uninstall` there. Spotify returns to its original state.
 </details>
 
 <details>
-<summary><b>Что Rafferty отправляет в интернет?</b></summary>
+<summary><b>What does Rafferty send to the internet?</b></summary>
 <br>
 
-Статистика и настройки хранятся только на вашем компьютере. В сеть Rafferty обращается, чтобы:
+Statistics and settings are stored only on your computer. Rafferty goes online to:
 
-- найти текст: название песни и имя исполнителя уходят в открытую базу [LRCLIB](https://lrclib.net);
-- проверить обновления на GitHub;
-- прочитать плейлист Яндекс Музыки, ссылку на который вы вставили;
-- скачать список наушников и замеры из базы [AutoEq](https://github.com/jaakkopasanen/AutoEq), когда вы выбираете модель;
-- скачать у Mozilla модель перевода, когда вы впервые включаете перевод. Сам перевод идёт на вашем компьютере;
-- получить от самого Spotify песни для «Моей волны», новинки, темп, тексты и их перевод.
+- find lyrics: the song title and artist name go to the open [LRCLIB](https://lrclib.net) database;
+- check for updates on GitHub;
+- read a Yandex Music playlist when you paste its link;
+- download the list of headphones and measurements from [AutoEq](https://github.com/jaakkopasanen/AutoEq) when you choose a model;
+- download a translation model from Mozilla the first time you turn on translation. The translation itself happens on your computer;
+- get songs for My Wave, new releases, tempo, lyrics and their translations from Spotify itself.
 </details>
 
 <details>
-<summary><b>Это безопасно для аккаунта?</b></summary>
+<summary><b>Is it safe for my account?</b></summary>
 <br>
 
-Rafferty не просит пароль и не выдаёт бесплатный аккаунт за Premium. Но любое изменение приложения противоречит правилам Spotify, поэтому полностью исключить риск нельзя. Решать вам.
+Rafferty never asks for your password and does not make a free account look like Premium. But any change to the app is against Spotify's rules, so the risk cannot be ruled out completely. The decision is yours.
 </details>
 
 <details>
-<summary><b>Зачем вместе с Windows запускается rafferty-audio?</b></summary>
+<summary><b>Why does rafferty-audio start with Windows?</b></summary>
 <br>
 
-Это маленькая программа, которая усиливает звук, следит за обновлениями и возвращает Rafferty после обновления Spotify. Выключить автозапуск можно командой <code>rafferty-spotify autostart-off</code>, но тогда всё это не будет работать после перезагрузки.
+It is a small program that boosts the sound, looks for updates and brings Rafferty back after a Spotify update. You can turn autostart off with <code>rafferty-spotify autostart-off</code>, but then none of this works after a reboot.
 </details>
 
-## Для разработчиков
+## For developers
 
-[Как написать свой плагин и собрать Rafferty](docs/development.md).
+[How to write a plugin and build Rafferty](docs/development.md).
 
-## Лицензия
+## License
 
-© 2026 Dav-Sargsyan. [PolyForm Strict 1.0.0](LICENSE.md), только для некоммерческого использования.
+© 2026 Dav-Sargsyan. [PolyForm Strict 1.0.0](LICENSE.md), noncommercial use only.
 
-- **Можно** бесплатно пользоваться Rafferty, смотреть код, писать для него свои плагины и делиться ими.
-- **Нельзя** выкладывать копии Rafferty, выпускать свои версии на его основе и продавать его. Делитесь ссылкой на эту страницу.
+- **You may** use Rafferty for free, read its code, write your own plugins for it and share them.
+- **You may not** publish copies of Rafferty, release your own versions based on it or sell it. Please share a link to this page instead.
 
-Здесь только краткий пересказ, действует текст лицензии. У сторонних частей лицензии свои:
+This is only a short summary, the license text is what applies. Third-party parts have their own licenses:
 
-Перевод текстов: [Firefox Translations](https://github.com/mozilla/translations) и [Bergamot](https://github.com/browsermt/bergamot-translator), лицензия MPL 2.0.
+Lyrics translation: [Firefox Translations](https://github.com/mozilla/translations) and [Bergamot](https://github.com/browsermt/bergamot-translator), MPL 2.0.
 
-Замеры наушников: [AutoEq](https://github.com/jaakkopasanen/AutoEq), Jaakko Pasanen, лицензия MIT.
+Headphone measurements: [AutoEq](https://github.com/jaakkopasanen/AutoEq), Jaakko Pasanen, MIT.
 
 <br>
 
 <p align="center">
-  <sub>Rafferty не связан со Spotify AB. Spotify — товарный знак Spotify AB. Музыка и обложки на картинках выдуманы.</sub>
+  <sub>Rafferty is not affiliated with Spotify AB. Spotify is a trademark of Spotify AB. The music and covers in the pictures are made up.</sub>
 </p>

@@ -236,15 +236,14 @@
 .raf-ly-w.is-key { --c: var(--lp-key, #ccb59e); color: var(--lp-key, #ccb59e); }
 .raf-lyrics[data-scene="stage"] .raf-ly-line.is-active.is-filling .raf-ly-text { background: none; color: inherit; animation: none; }
 .raf-lyrics[data-scene="stage"] .raf-ly-line.is-active.is-filling .raf-ly-w { --s: calc(var(--at) + var(--fill-delay)); }
-/* Свет по буквам и караоке */
-.raf-lyrics[data-scene="stage"]:is([data-anim="light"], [data-anim="karaoke"]) .raf-ly-line.is-active.is-filling .raf-ly-w {
-  --e0: 40%; --e1: 60%; --lo: 18%;
-  background-image: linear-gradient(90deg, var(--c) var(--e0), color-mix(in srgb, var(--c) var(--lo), transparent) var(--e1));
-  background-size: 250% 100%; background-position: 100% 0; -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: raf-ly-fill var(--wt) linear var(--s) both, raf-lp-rise 0.55s cubic-bezier(0.2, 0.9, 0.3, 1) var(--s) both;
+/* Свет по буквам и караоке. Буквы на время строки делит на части lightLine() */
+.raf-lyrics[data-scene="stage"]:is([data-anim="light"], [data-anim="karaoke"]) .raf-ly-line.is-active.is-filling .raf-ly-w > i {
+  --lo: 0.18;
+  animation: raf-w-lit calc(var(--wt) * 0.34) linear calc(var(--s) + var(--wt) * 0.66 * var(--x, 0)) both;
 }
-.raf-lyrics[data-scene="stage"][data-anim="karaoke"] .raf-ly-line.is-active.is-filling .raf-ly-w { --e0: 48%; --e1: 52%; --lo: 32%; background-size: 208% 100%; animation: raf-ly-fill var(--wt) linear var(--s) both; }
-.raf-lyrics[data-scene="stage"][data-anim="light"]:not(.is-light) .raf-ly-line.is-active.is-filling .raf-ly-w.is-key { animation: raf-ly-fill var(--wt) linear var(--s) both, raf-lp-rise 0.55s cubic-bezier(0.2, 0.9, 0.3, 1) var(--s) both, raf-lp-cool 1.1s ease-out calc(var(--s) + var(--wt) * 0.5) both; }
+.raf-lyrics[data-scene="stage"][data-anim="karaoke"] .raf-ly-line.is-active.is-filling .raf-ly-w > i { --lo: 0.32; animation-duration: max(60ms, var(--wt) * 0.1); animation-delay: calc(var(--s) + var(--wt) * 0.9 * var(--x, 0)); }
+.raf-lyrics[data-scene="stage"][data-anim="light"] .raf-ly-line.is-active.is-filling .raf-ly-w { animation: raf-lp-rise 0.55s cubic-bezier(0.2, 0.9, 0.3, 1) var(--s) both; }
+.raf-lyrics[data-scene="stage"][data-anim="light"]:not(.is-light) .raf-ly-line.is-active.is-filling .raf-ly-w.is-key { animation: raf-lp-rise 0.55s cubic-bezier(0.2, 0.9, 0.3, 1) var(--s) both, raf-lp-cool 1.1s ease-out calc(var(--s) + var(--wt) * 0.5) both; }
 @keyframes raf-lp-rise { from { transform: translateY(0.09em); } to { transform: none; } }
 @keyframes raf-lp-cool { from { filter: brightness(1.28); } to { filter: none; } }
 /* Проявление, снизу вверх, наезд */
@@ -330,7 +329,7 @@
 .raf-lyrics.is-light[data-scene="none"] .raf-ly-line:hover { color: rgba(var(--ink), 0.7); }
 .raf-lyrics.is-light[data-scene="none"].is-plain .raf-ly-line { color: rgba(var(--ink), 0.88); }
 .raf-lyrics.is-light[data-scene="none"] .raf-ly-line.is-active { color: var(--ly-active-c); filter: none; }
-.raf-lyrics.is-light[data-scene="none"]:not(.no-fill) .raf-ly-line.is-active.is-filling .raf-ly-text { color: transparent; background-image: linear-gradient(90deg, var(--ly-active-c) 46%, rgba(var(--ink), 0.4) 54%); }
+.raf-lyrics.is-light[data-scene="none"] .raf-ly-line.is-active.is-filling .raf-ly-text > i { --lo: 0.38; }
 .raf-lyrics.is-light :is(.raf-ly-artist, .raf-ly-times, .raf-ly-volpct, .raf-ly-volicon, .raf-ly-statusbox) { color: rgba(var(--ink), 0.68); }
 .raf-lyrics.is-light .raf-ly-info .raf-ly-ctl:not(.raf-ly-play) { color: rgba(var(--ink), 0.8); }
 .raf-lyrics.is-light .raf-ly-info .raf-ly-mode:not(.is-on) { color: rgba(var(--ink), 0.45); }

@@ -33,6 +33,8 @@ plugins.define({
     // Кнопки окна рисует не страница, а сама программа, и накрывает угол чёрным на 53%. Убрать его нельзя,
     // поэтому осветляем страницу под ним ровно во столько же раз: 1 / (1 − 0,535)
     const corner = h("div", { id: "raf-wincorner", "aria-hidden": "true" });
+    const full = () => corner.classList.toggle("is-full", !!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", full); full();
     const place = () => { if (ctx.get("winbtn") && document.body) { if (!corner.isConnected) document.body.append(corner); } else corner.remove(); };
     if (document.body) place(); else document.addEventListener("DOMContentLoaded", place, { once: true });
     ctx.onSetting("winbtn", place);

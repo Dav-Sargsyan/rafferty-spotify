@@ -174,7 +174,7 @@ plugins.define({
         } catch (e) { warn("выделенное в плейлист", e); R.toast("Не получилось добавить: " + e.message, { kind: "err" }); }
         toList.disabled = false;
       };
-      const fresh = () => { const name = find.value.trim() || "Подборка от " + new Date().toLocaleDateString("ru", { day: "numeric", month: "long" }); put(name, async () => { await lib.create(name, [...new Set(uris)]); return new Set(uris).size; }); };
+      const fresh = () => { const name = find.value.trim() || "Подборка от " + new Date().toLocaleDateString(LANG, { day: "numeric", month: "long" }); put(name, async () => { await lib.create(name, [...new Set(uris)]); return new Set(uris).size; }); };
       const pop = ui.popover(toList, h("div", { class: "raf-ms-pick" }, h("div", { class: "raf-pop-title" }, `Куда добавить ${uris.length} ${plural(uris.length, "песню", "песни", "песен")}`), find, list));
       pop.style.top = "auto"; pop.style.bottom = innerHeight - toList.getBoundingClientRect().top + 14 + "px";   // список растёт вверх
       find.focus();

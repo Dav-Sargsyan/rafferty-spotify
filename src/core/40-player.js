@@ -52,8 +52,8 @@ player.init = async () => {
 // Spotify меняет очередь только по её текущей версии и молча отклоняет запрос, если очередь
 // в этот момент обновилась (а при смене альбома так и есть). Поэтому каждое изменение
 // проверяем и повторяем, а список своих песен помним, пока не убедимся, что их там нет.
-const own = (() => { const o = settings.get("player:own"); return { ctx: (o && o.ctx) || null, uris: new Set((o && o.uris) || []), run: 0, owner: null, dropping: false, retryAt: 0 }; })();
-const saveOwn = () => settings.set("player:own", own.ctx ? { ctx: own.ctx, uris: [...own.uris].slice(-800) } : undefined);
+const own = (() => { const o = settings.get("player:own"); return { ctx: (o && o.ctx) || null, uris: new Set((o && o.uris) || []), run: 0, owner: (o && o.owner) || null, dropping: false, retryAt: 0 }; })();
+const saveOwn = () => settings.set("player:own", own.ctx ? { ctx: own.ctx, owner: own.owner, uris: [...own.uris].slice(-800) } : undefined);
 const ctxOf = (s = player.state) => (s && s.context && s.context.uri) || null;
 const queueNow = async () => { const q = (await player.api.getQueue()) || {}; return { current: q.current || null, queued: (q.queued || []).filter((x) => x && x.uri) }; };
 const until = async (f, ms) => { for (const end = Date.now() + ms; ;) { if (await f()) return true; if (Date.now() > end) return false; await sleep(100); } };
@@ -61,6 +61,8 @@ const until = async (f, ms) => { for (const end = Date.now() + ms; ;) { if (awai
 player.switching = false;   // плагин сам переключает трек — это не «включили другое»
 player.ownCtx = () => own.ctx;
 player.ownsQueue = (owner) => !!own.ctx && own.owner === owner;
+player.playsOwn = () => !!own.ctx && ctxOf() === own.ctx;   // играет наша подборка (или то, что в неё добавили вручную)
+player.queueNow = () => queueNow();
 
 // Убрать песни из очереди и убедиться, что их там больше нет. alive() === false — бросить.
 player.dropFromQueue = async (mine, alive = () => true) => {
@@ -83,7 +85,9 @@ player.releaseQueue = async () => {
   if (!own.ctx || own.dropping) return;
   own.dropping = true;
   const run = own.run, from = own.ctx, mine = own.uris, alive = () => own.run === run;
-  player.emit("ownlost", own.owner);
+  const was = own.owner;
+  own.owner = null; saveOwn();   // подборку остановили: сама она больше не продолжится, даже после перезапуска
+  player.emit("ownlost", was);
   let ok = false;
   try { ok = await player.dropFromQueue(mine, alive); } catch (e) { warn("очередь", e); }
   if (!alive()) return;   // тем временем запустили новую волну
@@ -95,21 +99,24 @@ player.releaseQueue = async () => {
   if (it && it.provider === "queue" && mine.has(it.uri) && ctxOf() !== from && player.state && !player.state.isPaused) player.next();
 };
 
-// Добавить свои песни в конец очереди. false — пока добавляли, включили другое.
+// Добавить свои песни в конец очереди. false — включили другое или Spotify песни не принял.
 player.queueOwn = async (uris) => {
   const run = own.run, alive = () => own.run === run && !own.dropping && own.ctx && ctxOf() === own.ctx;
   if (!own.ctx) return false;
   uris.forEach((u) => own.uris.add(u)); saveOwn();
+  let all = true;
   for (let i = 0; i < uris.length; i += 100) {
     const part = uris.slice(i, i + 100);
+    let ok = false;
     for (let k = 0; k < 4; k++) {
       if (!alive()) return false;
       await player.api.addToQueue(part.map((uri) => ({ uri })));
-      if (i) { await sleep(400); break; }   // дальше первой сотни Spotify очередь не показывает — проверить нечем
-      if (await until(async () => { const q = await queueNow(); return part.some((u) => q.queued.some((x) => x.uri === u)); }, 1500)) break;
+      if (i) { await sleep(400); ok = true; break; }   // дальше первой сотни Spotify очередь не показывает — проверить нечем
+      if (await until(async () => { const q = await queueNow(); return part.some((u) => q.queued.some((x) => x.uri === u)); }, 1500)) { ok = true; break; }
     }
+    all = all && ok;
   }
-  return alive();
+  return !!alive() && all;
 };
 
 // Включить свою подборку: первая песня сразу, остальные в очередь. owner — id плагина;
@@ -121,6 +128,7 @@ player.playOwn = async (uris, owner) => {
   own.run++; own.dropping = false; own.retryAt = 0;
   own.ctx = uris[0]; own.uris = new Set(uris); saveOwn();
   player.switching = true;
+  const ctx0 = ctxOf();
   try {
     for (let k = 0; k < 4; k++) {
       try { await player.api.clearQueue(); } catch {}
@@ -128,7 +136,8 @@ player.playOwn = async (uris, owner) => {
     }
     await player.api.play({ uri: uris[0] }, {}, {});
     // Очередь добавляем, когда Spotify уже переключился, иначе он может её сбросить
-    if (!(await until(() => ctxOf() === uris[0], 5000)) && player.item() && player.item().uri === uris[0] && ctxOf()) { own.ctx = ctxOf(); saveOwn(); }
+    // Бывает, что песня играет под другим адресом (в вашей стране у неё другая версия): берём тот, что вышел
+    if (!(await until(() => ctxOf() === uris[0], 5000)) && ctxOf() && (ctxOf() !== ctx0 || (player.item() && player.item().uri === uris[0]))) { own.ctx = ctxOf(); saveOwn(); }
   } finally { player.switching = false; }
   return player.queueOwn(uris.slice(1));
 };

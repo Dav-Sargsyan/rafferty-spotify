@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { translate } from "./tools/i18n.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dev = process.argv.includes("--dev");
@@ -16,8 +17,24 @@ const list = (dir, ext) => readdirSync(join(root, dir)).filter((f) => f.endsWith
 const styles = {};
 for (const f of list("src/styles", ".css")) styles[basename(f, ".css")] = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "\n").trim();
 
+const dict = JSON.parse(readFileSync(join(root, "src", "i18n", "en.json"), "utf8")), missing = [], used = new Set();
+// Подписи в стилях (content: "…") тоже на двух языках
+const css = Object.entries(styles).map(([name, text]) => {
+  const en = text.replace(/"([^"\n]*[а-яё][^"\n]*)"/gi, (m, s) => {
+    const key = s.replace(/\\\\/g, "\\");
+    used.add(key);
+    if (!(key in dict)) { missing.push(`${name}.css  ${JSON.stringify(key)}`); return m; }
+    return dict[key] === null ? m : `"${dict[key].replace(/\\/g, "\\\\")}"`;
+  });
+  return JSON.stringify(name) + ":" + (en === text ? JSON.stringify(text) : `EN?${JSON.stringify(en)}:${JSON.stringify(text)}`);
+}).join(",");
 const parts = [...list("src/core", ".js"), ...list("src/plugins", ".js"), join(root, "src/boot.js")].map((f) =>
-  `// ---- ${f.slice(root.length + 1).replace(/\\/g, "/")} ----\n${readFileSync(f, "utf8")}`);
+  `// ---- ${f.slice(root.length + 1).replace(/\\/g, "/")} ----\n${translate(readFileSync(f, "utf8"), dict, basename(f), missing, used)}`);
+const taken = [...list("src/core", ".js"), ...list("src/plugins", ".js")].filter((f) => /\b(?:const|let|var|,)\s*(?:EN|LANG)\s*=/.test(readFileSync(f, "utf8")));
+if (taken.length) throw new Error("Имена EN и LANG заняты выбором языка: " + taken.map((f) => basename(f)).join(", "));
+if (missing.length) throw new Error("Нет английского перевода, добавьте в src/i18n/en.json:\n" + missing.join("\n"));
+const extra = Object.keys(dict).filter((k) => !used.has(k));
+if (extra.length) console.log("Лишние строки в src/i18n/en.json:\n" + extra.map((k) => "  " + JSON.stringify(k)).join("\n"));
 
 const out = `/*! Rafferty ${pkg.version}${dev ? " (dev)" : ""} — мод-лоадер для Spotify Desktop */
 (() => {
@@ -25,7 +42,10 @@ const out = `/*! Rafferty ${pkg.version}${dev ? " (dev)" : ""} — мод-лоа
 if (window.Rafferty && window.Rafferty.loaded) return;
 const VERSION = ${JSON.stringify(pkg.version)};
 const DEV = ${dev};
-const STYLES = ${JSON.stringify(styles)};
+// Язык Rafferty: как у Spotify, либо выбранный в настройках
+const LANG = (() => { try { const v = JSON.parse(localStorage.getItem("rafferty:lang")); if (v === "en" || v === "ru") return v; } catch {} return /^(ru|be)\\b/i.test(navigator.language || "") ? "ru" : "en"; })();
+const EN = LANG === "en";
+const STYLES = {${css}};
 ${parts.join("\n")}
 R.loaded = true;
 })();

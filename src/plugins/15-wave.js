@@ -276,12 +276,14 @@ plugins.define({
     };
     const sessionSkips = new Map();   // исполнитель → сколько раз пропустили в этот раз
 
-    const nextBatch = async (n = 10) => {
-      const c = cfg(), P = await buildProfile(), vibe = c.vibe === "run" ? { ...WAVE_VIBES.run, fit: (x) => runFit(x, c.steps), wider: (x) => runFit(x, c.steps, 0.09) } : WAVE_VIBES[c.vibe], genre = WAVE_GENRES.find((g) => g[0] === c.genre);
+    // loose: подходящее кончилось, поэтому берём и то, что недавно звучало или уже было в этой волне
+    const nextBatch = async (n = 10, loose = false, wide = false) => {
+      const c = wide ? { ...cfg(), vibe: "any", genre: "any" } : cfg(), P = await buildProfile(), vibe = c.vibe === "run" ? { ...WAVE_VIBES.run, fit: (x) => runFit(x, c.steps), wider: (x) => runFit(x, c.steps, 0.09) } : WAVE_VIBES[c.vibe], genre = WAVE_GENRES.find((g) => g[0] === c.genre);
       const item = player.item(), curA = item && item.artists && item.artists[0] && item.artists[0].uri;
       const f = fb(), hh = hist(), now = Date.now();
-      const recent = heardSince(4 * 3600e3), recent60 = heardSince(60 * DAY);
-      const ok = (t) => t && !w.played.has(t.uri) && !w.queued.has(t.uri) && !w.nope.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2 && !(hh[t.uri] > now - 2 * DAY);
+      const recent = heardSince(loose ? 1800e3 : 4 * 3600e3), recent60 = heardSince(loose ? DAY : 60 * DAY);
+      const lately = new Set([...w.played].slice(-Math.min(15, w.played.size >> 1)));
+      const ok = (t) => t && (loose && w.played.has(t.uri) ? !lately.has(t.uri) && !(w.cur && w.cur.uri === t.uri) : !w.played.has(t.uri) && !w.queued.has(t.uri)) && !w.nope.has(t.uri) && !banned(t) && (f.t[t.uri] || 0) > -2 && (loose || !(hh[t.uri] > now - 2 * DAY));
 
       // Новое собираем «голосованием»: трек, который советуют радио нескольких ваших
       // треков и исполнителей сразу, почти наверняка в вашем вкусе
@@ -415,9 +417,39 @@ plugins.define({
       return out;
     };
 
+    const gather = async (n, wide) => {
+      let out = [], err = null;
+      try { out = await nextBatch(n); } catch (e) { err = e; }
+      if (out.length < 4) try { out = out.concat((await nextBatch(n, true)).filter((t) => !out.some((x) => x.uri === t.uri))); err = null; } catch (e) { err = e; }
+      // Под настроение не осталось ничего: лучше просто песни по вкусу, чем тишина
+      if (!out.length && wide) out = await nextBatch(n, true, true);
+      if (!out.length && err) throw err;
+      return out;
+    };
     const enqueue = async (tracks) => {
-      for (const t of tracks) w.queued.set(t.uri, { t, good: false });
-      if (tracks.length) await player.queueOwn(tracks.map((t) => t.uri));
+      for (const t of tracks) w.played.delete(t.uri), w.queued.set(t.uri, { t, good: false });
+      return tracks.length ? player.queueOwn(tracks.map((t) => t.uri)) : false;
+    };
+    // Держим в очереди запас. Считаем по самой очереди Spotify, а не по памяти: песни из неё могли
+    // убрать, а Spotify — отклонить. Не вышло — пробуем ещё, волна не должна молча закончиться
+    let fails = 0, refillT = 0;
+    const waveLeft = async () => (await player.queueNow()).queued.filter((x) => w.queued.has(x.uri)).length;
+    const again = () => { clearTimeout(refillT); refillT = setTimeout(refill, Math.min(60000, 3000 * 2 ** fails++)); };
+    const refill = async () => {
+      clearTimeout(refillT);
+      if (!w.on) return;
+      if (w.busy) { refillT = setTimeout(refill, 2000); return; }
+      const run = w.run, live = () => w.on && w.run === run;
+      w.busy = true;
+      let retry = false;
+      try {
+        if (await waveLeft() >= 4) { fails = 0; return; }
+        const more = await gather(10, true);
+        if (!live()) return;   // остановили, пока подбирал: очередь не трогаем
+        if (await enqueue(more)) fails = 0;
+        else { retry = true; for (const t of more) if (!w.played.has(t.uri)) w.queued.delete(t.uri); }
+      } catch (e) { warn("волна: подкачка", e); retry = true; }
+      finally { w.busy = false; if (retry && live()) again(); }
     };
     const label = () => {
       const c = cfg(), parts = [];
@@ -441,7 +473,7 @@ plugins.define({
         w.seedName = c.base === "track" ? it && it.name : c.base === "artist" ? it && it.artists && it.artists[0] && it.artists[0].name : "";
         const rebuilding = keepCurrent && w.on;
         if (!rebuilding) { w.played.clear(); w.nope.clear(); w.count = 0; }
-        const batch = await nextBatch(12);
+        const batch = await gather(12);
         if (!batch.length) throw new Error("не нашлось треков");
         // «Повтор одного трека» не дал бы волне сдвинуться с места
         if (player.state && Number(player.state.repeat) === 2) { try { await player.api.setRepeat(0); } catch {} }
@@ -451,8 +483,10 @@ plugins.define({
         w.on = true;
         const run = ++w.run;
         w.label = label();
-        await player.playOwn(batch.map((t) => t.uri), "wave");
+        fails = 0;
+        const added = await player.playOwn(batch.map((t) => t.uri), "wave");
         if (w.run !== run) return;   // пока запускалась, включили другое
+        if (!added) again();
         R.toast(rebuilding ? "Волна: " + w.label : "Моя волна: " + w.label, { ms: 1800 });
       } catch (e) {
         stop();
@@ -462,7 +496,7 @@ plugins.define({
     };
     let rebuildT = 0;
     const stop = (why) => {
-      clearTimeout(rebuildT);
+      clearTimeout(rebuildT); clearTimeout(refillT);
       if (!w.on) return;
       w.on = false;
       w.run++;
@@ -479,6 +513,24 @@ plugins.define({
         if (!left.size || await player.dropFromQueue(left, () => !player.ownCtx())) ctx.set("swept", true);
       } catch (e) { warn("волна: очистка очереди", e); }
     }, 6000);
+    // Spotify перезапустили, а в нём доигрывает волна: продолжаем её, иначе песни кончились бы вместе с очередью
+    const resume = async () => {
+      if (w.on || w.busy || player.switching || !player.ownsQueue("wave") || !player.playsOwn()) return;
+      w.busy = true;
+      try {
+        const q = await player.queueNow(), it = normTrack(player.item());
+        const list = [it, ...q.queued.map(normTrack)].filter(Boolean);
+        if (!it || w.on) return;
+        w.queued = new Map(list.map((t) => [t.uri, { t, good: false }]));
+        w.played.clear(); w.nope.clear(); w.played.add(it.uri);
+        w.cur = it; w.curStart = Date.now(); w.count = 1; w.on = true; w.run++; w.label = label(); fails = 0;
+      } catch (e) { warn("волна: продолжение", e); }
+      finally { w.busy = false; notify(); }
+      if (w.on) refill();
+    };
+    resume();
+    const offResume = player.on("update", () => { if (w.on || !player.ownsQueue("wave")) return; resume(); });
+    ctx.onStop(offResume);
     const toggle = () => (w.on ? stop("Волна остановлена") : (sessionSkips.clear(), start()));
     // Настройку поменяли, пока волна подбирает треки: ждём и перестраиваем
     const rebuild = () => { if (!w.on) return; if (w.busy) rebuildT = setTimeout(rebuild, 700); else start({ keepCurrent: true }); };
@@ -516,23 +568,27 @@ plugins.define({
         saveFb(f);
         profileAt = 0;
       }
-      if (!w.queued.has(item.uri)) { if (!player.switching) stop("Волна остановлена: включили другое"); return; }   // во время перестройки — это ещё старое
+      if (!w.queued.has(item.uri)) {
+        if (player.switching) return;   // во время перестройки — это ещё старое
+        // Песню добавили в очередь сами или Spotify подставил свою: волна продолжается после неё
+        if (player.playsOwn()) { w.cur = null; notify(); refill(); return; }
+        stop("Волна остановлена: включили другое"); return;
+      }
       w.played.add(item.uri);
       markHist(item.uri);
       w.cur = w.queued.get(item.uri).t;
       w.curStart = Date.now();
       w.count++;
       notify();
-      const left = [...w.queued.keys()].filter((u) => !w.played.has(u)).length;
-      if (left < 4 && !w.busy) {
-        w.busy = true;
-        const run = w.run;
-        try {
-          const more = await nextBatch(10);
-          if (w.on && w.run === run) await enqueue(more);   // остановили, пока подбирал: очередь не трогаем
-        } catch (e) { warn("волна: подкачка", e); }
-        finally { w.busy = false; }
-      }
+      refill();
+    });
+    // Песня кончилась, а следующей не оказалось: Spotify встаёт на паузу в начале или в конце песни
+    ctx.on(player, "playpause", async (s) => {
+      if (!w.on || !s || !s.isPaused || w.busy || player.switching || !player.playsOwn()) return;
+      const pos = player.position(), dur = player.duration();
+      if (pos > 1500 && pos < dur - 1500) return;
+      const run = w.run, queued = (await player.queueNow().catch(() => ({ queued: [0] }))).queued;
+      if (!queued.length && w.on && w.run === run && player.state && player.state.isPaused) start({ keepCurrent: true });
     });
     ctx.on(player, "update", (s, prev) => {
       if (!w.on || !s || !prev || !s.item || !prev.item || s.item.uri !== prev.item.uri || !w.queued.has(s.item.uri)) return;

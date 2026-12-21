@@ -893,6 +893,9 @@ plugins.define({
           el.classList.toggle("is-past", j < i);
         }
         if (prev === -1) for (let j = 0; j < lines.length; j++) if (j < lo || j > hi) { lines[j].dataset.d = "9"; lines[j].classList.toggle("is-past", j < i); }
+        // Прошлую строку собираем обратно, когда она погаснет
+        const old = lines[prev];
+        if (old) setTimeout(() => { if (!old.classList.contains("is-active")) unlightLine(old); }, 900);
         active = i;
         paintTap();
         applyScroll(true);
@@ -904,6 +907,7 @@ plugins.define({
         el.style.setProperty("--fill-dur", dur + "ms");
         el.style.setProperty("--fill-delay", -into + "ms");
         el.classList.remove("is-filling");
+        if (cur.text && (stage.on() ? ["light", "karaoke"].includes(ctx.get("anim")) : ctx.get("fill"))) lightLine(el); else unlightLine(el);
         void el.offsetWidth; // перезапуск CSS-анимации
         el.classList.add("is-filling");
       }
@@ -977,6 +981,7 @@ plugins.define({
       if (fr && fr.width) root.style.setProperty("--ly-top-left", Math.round(fr.right + 14) + "px");
       document.body.append(root);
       requestAnimationFrame(() => root && root.classList.add("raf-in"));
+      clearTimeout(coverT); coverT = setTimeout(() => { if (root) document.documentElement.classList.add("raf-ly-cover"); }, 600);
       unsubs.push(player.on("update", onUpdate), player.on("songchange", onSong));
       // Громкость поменяли колесом, клавишей или в самом Spotify
       try { const ev = R.svc("PlaybackAPI").getEvents(), f = () => root && els.syncVol(); ev.addListener("volume", f); unsubs.push(() => ev.removeListener("volume", f)); } catch {}
@@ -985,16 +990,18 @@ plugins.define({
         clearTimeout(els.picT); els.picT = setTimeout(() => { if (root && bgKind() === "image") paintPic(); }, 200); applyScroll(false); drawWave(); stage.size(); if (stage.on() && ctx.get("lay") === "big") { clearTimeout(sizeT); sizeT = setTimeout(() => restage(false), 150); } };
       window.addEventListener("resize", onResize, { passive: true });
       unsubs.push(() => window.removeEventListener("resize", onResize));
-      clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) { els.cur.textContent = fmtTime(player.position()); if (stage.on()) stage.tick(); } }, 1000);
+      clockTimer = setInterval(() => { if (root && player.state && !player.state.isPaused) { setText(els.cur, fmtTime(player.position())); stage.on() ? stage.tick() : stage.settle(); } }, 1000);
       stage.start();
       renderTrack();
       if (bgKind() === "image") paintPic();
       paintProgress();
       els.syncVol();
     };
+    let coverT = 0;
     lyrics.close = () => {
       if (!root) return;
       const el = root;
+      clearTimeout(coverT); document.documentElement.classList.remove("raf-ly-cover");
       root = null;
       ed.on = false;
       els.dock = els.frame = null;

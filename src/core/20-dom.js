@@ -96,6 +96,13 @@ const icon = (name, size = 18) => {
 };
 R.icon = icon;
 
+// Сменить текст, не трогая разметку: замена самого узла заставила бы Chrome перепроверять все правила :has()
+const setText = (el, t) => {
+  const n = el.firstChild;
+  if (!n || n.nodeType !== 3 || n.nextSibling) el.textContent = t;
+  else if (n.data !== t) n.data = t;
+};
+
 // Стили: <style id="raf-style-ID">. Повторный вызов с тем же id заменяет текст.
 const addStyle = (R.addStyle = (id, css) => {
   let s = document.getElementById("raf-style-" + id);

@@ -106,7 +106,7 @@ plugins.define({
       statusEl = h("div", { class: "raf-eq-status" });
       const presetBtns = EQ_PRESETS.map(([name, bands]) => {
         const b = ui.button(name, () => { patch({ bands: bands.slice(), preset: name, on: true }); rerender(); });
-        if (name === v.preset) b.classList.add("is-active");
+        if (bands.every((x, i) => x === v.bands[i])) b.classList.add("is-active");
         return b;
       });
       const bands = v.bands.map((db, i) => {

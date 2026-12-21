@@ -196,6 +196,13 @@ namespace RaffertyAudio
     }
     [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PropKey { public Guid Id; public int Pid; }
 
+    // Что видит человек. Русский — в русской Windows, во всех остальных английский
+    static class Lang
+    {
+        static readonly bool Ru = Array.IndexOf(new[] { "ru", "be" }, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) >= 0;
+        public static string T(string en, string ru) { return Ru ? ru : en; }
+    }
+
     static class Audio
     {
         [DllImport("ole32.dll")] static extern int PropVariantClear(IntPtr p);
@@ -239,7 +246,7 @@ namespace RaffertyAudio
         {
             var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
             IMMDevice dev;
-            Check(en.GetDefaultAudioEndpoint(0 /*eRender*/, 0 /*eConsole*/, out dev), "устройство вывода");
+            Check(en.GetDefaultAudioEndpoint(0 /*eRender*/, 0 /*eConsole*/, out dev), Lang.T("output device", "устройство вывода"));
             return dev;
         }
 
@@ -280,7 +287,7 @@ namespace RaffertyAudio
             object o; Guid iid = IID_IAudioClient;
             Check(dev.Activate(ref iid, 23, IntPtr.Zero, out o), "IAudioClient");
             var c = (IAudioClient)o;
-            IntPtr f; Check(c.GetMixFormat(out f), "формат устройства");
+            IntPtr f; Check(c.GetMixFormat(out f), Lang.T("device format", "формат устройства"));
             int rate = Marshal.ReadInt32(f, 4);
             Marshal.FreeCoTaskMem(f);
             Marshal.ReleaseComObject(c);
@@ -304,8 +311,8 @@ namespace RaffertyAudio
                 var h = new ActivationHandler();
                 IActivateAudioInterfaceAsyncOperation op;
                 Native.ActivateAudioInterfaceAsync("VAD\\Process_Loopback", IID_IAudioClient, pv, h, out op);
-                if (!h.Done.WaitOne(5000)) throw new Exception("захват звука Spotify не ответил");
-                Check(h.Hr, "захват звука Spotify");
+                if (!h.Done.WaitOne(5000)) throw new Exception(Lang.T("Spotify sound capture did not respond", "захват звука Spotify не ответил"));
+                Check(h.Hr, Lang.T("Spotify sound capture", "захват звука Spotify"));
                 return (IAudioClient)h.Result;
             }
             finally { Marshal.FreeHGlobal(pv); Marshal.FreeHGlobal(prm); }
@@ -1125,7 +1132,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "14";
+        public const string Version = "15";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1273,7 +1280,7 @@ namespace RaffertyAudio
             {
                 if (!Need()) { Wake.WaitOne(); continue; }
                 // Spotify закрыт — обычное дело, а не ошибка: спокойно ждём
-                if (Spotify.Root() == null) { lastError = "Spotify не запущен"; Wake.WaitOne(3000); continue; }
+                if (Spotify.Root() == null) { lastError = Lang.T("Spotify is not running", "Spotify не запущен"); Wake.WaitOne(3000); continue; }
                 again = false;
                 try { lastError = ""; RunBoost(); }
                 catch (Exception e)
@@ -1289,7 +1296,7 @@ namespace RaffertyAudio
         static void RunBoost()
         {
             Process root = Spotify.Root();
-            if (root == null) throw new Exception("Spotify не запущен");
+            if (root == null) throw new Exception(Lang.T("Spotify is not running", "Spotify не запущен"));
 
             var dev = Audio.DefaultRender();
             string devId; dev.GetId(out devId);
@@ -1300,19 +1307,19 @@ namespace RaffertyAudio
             try
             {
                 object o; Guid iid = Audio.IID_IAudioClient;
-                Audio.Check(dev.Activate(ref iid, 23, IntPtr.Zero, out o), "вывод");
+                Audio.Check(dev.Activate(ref iid, 23, IntPtr.Zero, out o), Lang.T("output", "вывод"));
                 render = (IAudioClient)o;
-                Audio.Check(render.Initialize(0, Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), "вывод: формат");
+                Audio.Check(render.Initialize(0, Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), Lang.T("output: format", "вывод: формат"));
                 uint renderSize; render.GetBufferSize(out renderSize);
                 Guid g = Audio.IID_IAudioRenderClient;
-                Audio.Check(render.GetService(ref g, out o), "вывод: буфер");
+                Audio.Check(render.GetService(ref g, out o), Lang.T("output: buffer", "вывод: буфер"));
                 var rc = (IAudioRenderClient)o;
 
                 cap = Audio.ProcessLoopback((uint)root.Id);
-                Audio.Check(cap.Initialize(0, Audio.STREAMFLAGS_LOOPBACK | Audio.STREAMFLAGS_EVENTCALLBACK | Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), "захват: формат");
-                Audio.Check(cap.SetEventHandle(ev.SafeWaitHandle.DangerousGetHandle()), "захват: событие");
+                Audio.Check(cap.Initialize(0, Audio.STREAMFLAGS_LOOPBACK | Audio.STREAMFLAGS_EVENTCALLBACK | Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), Lang.T("capture: format", "захват: формат"));
+                Audio.Check(cap.SetEventHandle(ev.SafeWaitHandle.DangerousGetHandle()), Lang.T("capture: event", "захват: событие"));
                 g = Audio.IID_IAudioCaptureClient;
-                Audio.Check(cap.GetService(ref g, out o), "захват: буфер");
+                Audio.Check(cap.GetService(ref g, out o), Lang.T("capture: buffer", "захват: буфер"));
                 var cc = (IAudioCaptureClient)o;
 
                 var dsp = new Dsp(rate, targetPct / 100f);
@@ -1328,8 +1335,8 @@ namespace RaffertyAudio
                 float comp = Spotify.Duck() / Spotify.DuckLevel;
                 Thread.Sleep(60);
                 WriteSilence(rc, cushion);
-                Audio.Check(render.Start(), "вывод: старт");
-                Audio.Check(cap.Start(), "захват: старт");
+                Audio.Check(render.Start(), Lang.T("output: start", "вывод: старт"));
+                Audio.Check(cap.Start(), Lang.T("capture: start", "захват: старт"));
                 active = true;
                 Log("усиление включено, " + rate + " Гц, Spotify pid " + root.Id + ", компенсация x" + comp.ToString("0"));
                 long logAt = Environment.TickCount + 3000;
@@ -1355,7 +1362,7 @@ namespace RaffertyAudio
                     while (cc.GetNextPacketSize(out next) >= 0 && next > 0)
                     {
                         IntPtr data; uint frames, flags; ulong dp, qp;
-                        Audio.Check(cc.GetBuffer(out data, out frames, out flags, out dp, out qp), "захват: чтение");
+                        Audio.Check(cc.GetBuffer(out data, out frames, out flags, out dp, out qp), Lang.T("capture: read", "захват: чтение"));
                         int n = (int)frames;
                         if (buf.Length < n * 2) buf = new float[n * 2];
                         if ((flags & Audio.BUFFERFLAGS_SILENT) != 0) Array.Clear(buf, 0, n * 2);
@@ -1389,14 +1396,14 @@ namespace RaffertyAudio
                         lvl.Process(buf, n, level);
                         dsp.Process(buf, n, 1f, targetPct / 100f);
 
-                        uint pad; Audio.Check(render.GetCurrentPadding(out pad), "вывод: очередь");
+                        uint pad; Audio.Check(render.GetCurrentPadding(out pad), Lang.T("output: queue", "вывод: очередь"));
                         if (pad > maxPad) continue;                       // догоняем, если накопилась задержка
                         if (pad == 0) { WriteSilence(rc, cushion); pad = cushion; }   // после паузы: снова запас
                         uint space = renderSize - pad;
                         uint w = Math.Min(frames, space);
                         if (w == 0) continue;
                         IntPtr rb;
-                        Audio.Check(rc.GetBuffer(w, out rb), "вывод: запись");
+                        Audio.Check(rc.GetBuffer(w, out rb), Lang.T("output: write", "вывод: запись"));
                         Marshal.Copy(buf, 0, rb, (int)w * 2);
                         rc.ReleaseBuffer(w, 0);
                     }
@@ -1741,7 +1748,7 @@ namespace RaffertyAudio
             try
             {
                 Process root = Spotify.Root();
-                if (root == null) throw new Exception("Spotify не запущен");
+                if (root == null) throw new Exception(Lang.T("Spotify is not running", "Spotify не запущен"));
                 int rate = Audio.MixRate(Audio.DefaultRender());
                 IntPtr fmt = Audio.FloatFormat(rate);
                 var cap = Audio.ProcessLoopback((uint)root.Id);

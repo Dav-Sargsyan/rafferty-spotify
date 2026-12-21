@@ -144,8 +144,8 @@ plugins.define({
       };
       const L = 72, soft = "rgba(255,255,255,.68)", min = Math.round(s.ms / 60000);
       text(String(year), L, 118, 40, 600, "#fff");
-      g.letterSpacing = "-6px"; text(min.toLocaleString("ru"), L - 6, 520, 190, 700, "#fff", W - L * 2); g.letterSpacing = "0px";
-      text(`${plural(min, "минута", "минуты", "минут")} музыки, ${songs(s.uniq)} и ${s.plays.toLocaleString("ru")} ${plural(s.plays, "прослушивание", "прослушивания", "прослушиваний")}`, L, 586, 32, 500, soft, W - L * 2);
+      g.letterSpacing = "-6px"; text(min.toLocaleString(LANG), L - 6, 520, 190, 700, "#fff", W - L * 2); g.letterSpacing = "0px";
+      text(`${plural(min, "минута", "минуты", "минут")} музыки, ${songs(s.uniq)} и ${s.plays.toLocaleString(LANG)} ${plural(s.plays, "прослушивание", "прослушивания", "прослушиваний")}`, L, 586, 32, 500, soft, W - L * 2);
       const col = 560;
       text("Песни", L, 706, 34, 700, "#fff"); text("Исполнители", L + col, 706, 34, 700, "#fff");
       s.tracks.forEach((t, i) => {
@@ -153,7 +153,7 @@ plugins.define({
         g.save(); g.beginPath(); g.roundRect(L, y, 78, 78, 10); g.clip(); g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(L, y, 78, 78); if (pics[i]) g.drawImage(pics[i], L, y, 78, 78); g.restore();
         text(t.n, L + 100, y + 36, 29, 600, "#fff", col - 140); text(t.a, L + 100, y + 68, 24, 500, soft, col - 140);
       });
-      s.artists.forEach((a, i) => { const y = 742 + i * 102; text(a.name, L + col, y + 36, 29, 600, "#fff", W - L * 2 - col); text(`${a.c} ${plural(a.c, "раз", "раза", "раз")}`, L + col, y + 68, 24, 500, soft); });
+      s.artists.forEach((a, i) => { const y = 742 + i * 102; text(a.name, L + col, y + 36, 29, 600, "#fff", W - L * 2 - col); text(`${a.c} ${plural(a.c, "прослушивание", "прослушивания", "прослушиваний")}`, L + col, y + 68, 24, 500, soft); });
       text("rafferty", L, HT - 44, 28, 700, soft);
       return cv;
     };
@@ -229,7 +229,7 @@ plugins.define({
       pick.addEventListener("change", async () => {
         if (!pick.files.length) return;
         R.toast("Читаю архив…");
-        try { const n = await importFiles([...pick.files]); R.toast(`Загружено: ${n.plays.toLocaleString("ru")} ${plural(n.plays, "прослушивание", "прослушивания", "прослушиваний")}`, { kind: "ok" }); } catch (e) { R.toast("Не получилось: " + e.message, { kind: "err", ms: 5000 }); }
+        try { const n = await importFiles([...pick.files]); R.toast(`Загружено: ${n.plays.toLocaleString(LANG)} ${plural(n.plays, "прослушивание", "прослушивания", "прослушиваний")}`, { kind: "ok" }); } catch (e) { R.toast("Не получилось: " + e.message, { kind: "err", ms: 5000 }); }
         pick.value = ""; paint();
       });
       const paint = () => {
@@ -256,7 +256,7 @@ plugins.define({
             : h("div", { class: "raf-setting-hint" }, "Пока пусто. Трек засчитывается, когда вы переключаете его, если он сыграл 30 секунд или половину длины."),
           h("div", { class: "raf-group", style: { marginTop: "36px" } },
             ui.row("Карточка года", "Картинка с любимыми песнями и исполнителями, чтобы поделиться", h("div", { class: "raf-row" }, yr.slice(0, 4).map((y) => ui.button(String(y), () => openCard(y), y === yr[0] ? { kind: "primary" } : {})), yr.length ? null : ui.note("Появится, когда послушаете музыку"))),
-            ui.row("Прошлые годы", H ? `Загружено: ${H.plays.toLocaleString("ru")} ${plural(H.plays, "прослушивание", "прослушивания", "прослушиваний")} до ${new Date(H.to).toLocaleDateString("ru")}` : "Запросите у Spotify «Расширенную историю прослушиваний» в настройках конфиденциальности аккаунта. Архив придёт на почту, загрузите его сюда целиком.",
+            ui.row("Прошлые годы", H ? `Загружено: ${H.plays.toLocaleString(LANG)} ${plural(H.plays, "прослушивание", "прослушивания", "прослушиваний")} до ${new Date(H.to).toLocaleDateString(LANG)}` : "Запросите у Spotify «Расширенную историю прослушиваний» в настройках конфиденциальности аккаунта. Архив придёт на почту, загрузите его сюда целиком.",
               h("div", { class: "raf-row", style: { justifyContent: "flex-end" } }, pick, ui.button(H ? "Заменить архив" : "Загрузить архив", () => pick.click()), H ? null : ui.button("Страница Spotify", () => window.open("https://www.spotify.com/account/privacy/"), { iconName: "link" })))),
           h("div", { class: "raf-row", style: { marginTop: "14px" } },
             ui.button("Очистить статистику", () => { if (confirm("Удалить всю статистику прослушиваний, вместе с загруженным архивом?")) { P = []; M = {}; H = null; store.set("history", undefined); save(); paint(); } }, { kind: "danger", iconName: "trash" })));

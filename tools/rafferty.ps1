@@ -43,6 +43,9 @@ $Tag       = '<script src="/rafferty/rafferty.js"></script>'
 $Utf8      = New-Object System.Text.UTF8Encoding $false
 $BinDir    = Join-Path $RaffHome 'bin'
 $AudioExe  = Join-Path $BinDir 'rafferty-audio.exe'
+# Сообщения по-русски только в русской Windows
+$Ru = (Get-UICulture).TwoLetterISOLanguageName -in 'ru', 'be'
+function T([string]$en, [string]$rus) { if ($Ru) { $rus } else { $en } }
 $RunKey    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunName   = 'RaffertySpotify'
 $UninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RaffertySpotify'
@@ -62,11 +65,11 @@ function Fail($msg) { Write-Host "  [x] $msg" -ForegroundColor Red; exit 1 }
 function Test-Spotify {
   if (-not (Test-Path $SpotifyExe)) {
     if (Get-AppxPackage -Name '*SpotifyMusic*' -ErrorAction SilentlyContinue) {
-      Fail 'Стоит Spotify из Microsoft Store. Его файлы защищены, удалите его и поставьте версию с spotify.com/download.'
+      Fail (T 'This is Spotify from the Microsoft Store. Its files are protected: remove it and install the version from spotify.com/download.' 'Стоит Spotify из Microsoft Store. Его файлы защищены, удалите его и поставьте версию с spotify.com/download.')
     }
-    Fail "Spotify не найден в $Spotify"
+    Fail (T "Spotify was not found in $Spotify" "Spotify не найден в $Spotify")
   }
-  if (-not (Test-Path $Spa) -and -not (Test-Path $Folder)) { Fail "Не найден $Spa" }
+  if (-not (Test-Path $Spa) -and -not (Test-Path $Folder)) { Fail (T "Not found: $Spa" "Не найден $Spa") }
 }
 
 function Get-SpotifyVersion { (Get-Item $SpotifyExe).VersionInfo.ProductVersion }
@@ -74,7 +77,7 @@ function Get-SpotifyVersion { (Get-Item $SpotifyExe).VersionInfo.ProductVersion 
 function Stop-Spotify {
   $p = Get-Process Spotify -ErrorAction SilentlyContinue
   if ($p) {
-    Write-Step 'Закрываю Spotify…'
+    Write-Step (T 'Closing Spotify…' 'Закрываю Spotify…')
     $p | Stop-Process -Force -Confirm:$false
     for ($i = 0; $i -lt 50 -and (Get-Process Spotify -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
     Start-Sleep -Milliseconds 300
@@ -106,7 +109,7 @@ function Edit-Spa([scriptblock]$Edit) {
     $zip = [System.IO.Compression.ZipFile]::Open($tmp, [System.IO.Compression.ZipArchiveMode]::Update)
     try { & $Edit $zip } finally { $zip.Dispose() }
     $zip = [System.IO.Compression.ZipFile]::OpenRead($tmp)
-    try { if (-not (Read-Entry $zip 'index.html')) { throw 'новый xpui.spa не читается' } } finally { $zip.Dispose() }
+    try { if (-not (Read-Entry $zip 'index.html')) { throw (T 'the new xpui.spa is unreadable' 'новый xpui.spa не читается') } } finally { $zip.Dispose() }
     [System.IO.File]::Replace($tmp, $Spa, [NullString]::Value)
   } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
 }
@@ -114,7 +117,7 @@ function Edit-Spa([scriptblock]$Edit) {
 function Add-Patch([string]$html) {
   if ($html.Contains($Marker)) { return $html }
   $i = $html.IndexOf('<head>')
-  if ($i -lt 0) { Fail 'В index.html нет <head>. Формат Spotify изменился, нужна новая версия Rafferty.' }
+  if ($i -lt 0) { Fail (T 'index.html has no <head>. Spotify changed its format, a new version of Rafferty is needed.' 'В index.html нет <head>. Формат Spotify изменился, нужна новая версия Rafferty.') }
   return $html.Insert($i + 6, "$Marker$Tag")
 }
 
@@ -125,7 +128,7 @@ function Get-DistFiles {
     # Из папки проекта — свежая сборка проекта, иначе установленная
     $Dist = @((Join-Path $PSScriptRoot '..\dist'), (Join-Path $RaffHome 'dist')) | Where-Object { Test-Path (Join-Path $_ 'rafferty.js') } | Select-Object -First 1
   }
-  if (-not $Dist -or -not (Test-Path (Join-Path $Dist 'rafferty.js'))) { Fail 'Не найдена сборка (rafferty.js). Укажите -Dist или выполните node build.mjs.' }
+  if (-not $Dist -or -not (Test-Path (Join-Path $Dist 'rafferty.js'))) { Fail (T 'The build (rafferty.js) was not found. Pass -Dist or run node build.mjs.' 'Не найдена сборка (rafferty.js). Укажите -Dist или выполните node build.mjs.') }
   $root = (Resolve-Path $Dist).Path.TrimEnd('\')
   Get-ChildItem $root -Recurse -File | ForEach-Object {
     [pscustomobject]@{ Rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/'); Full = $_.FullName }
@@ -147,14 +150,14 @@ function Stop-Audio {
 }
 
 function Start-Audio {
-  if (-not (Test-Path $AudioExe)) { Write-Host '  [!] Аудиомодуль не установлен, Sound Booster работать не будет' -ForegroundColor Yellow; return }
+  if (-not (Test-Path $AudioExe)) { Write-Host (T '  [!] The audio module is not installed, Sound Booster will not work' '  [!] Аудиомодуль не установлен, Sound Booster работать не будет') -ForegroundColor Yellow; return }
   if (-not (Get-Process rafferty-audio -ErrorAction SilentlyContinue)) { Start-Process $AudioExe }
-  Write-Step 'Аудиомодуль запущен'
+  Write-Step (T 'Audio module started' 'Аудиомодуль запущен')
 }
 
 function Install-Audio {
   $src = @((Join-Path $PSScriptRoot '..\bin\rafferty-audio.exe'), $AudioExe) | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if (-not $src) { Write-Host '  [!] Нет bin\rafferty-audio.exe: выполните node build.mjs' -ForegroundColor Yellow; return }
+  if (-not $src) { Write-Host (T '  [!] No bin\rafferty-audio.exe: run node build.mjs' '  [!] Нет bin\rafferty-audio.exe: выполните node build.mjs') -ForegroundColor Yellow; return }
   $src = (Resolve-Path $src).Path
   Stop-Audio
   if ($src -ne $AudioExe) {
@@ -168,12 +171,12 @@ function Set-Autostart([bool]$on) {
   # 0.2.0 писал запись под другим именем и путём
   Remove-ItemProperty -Path $RunKey -Name 'RaffertyAudio' -ErrorAction SilentlyContinue
   if ($on) {
-    if (-not (Test-Path $AudioExe)) { Fail 'Аудиомодуль не установлен: сначала rafferty-spotify install' }
+    if (-not (Test-Path $AudioExe)) { Fail (T 'The audio module is not installed: run rafferty-spotify install first' 'Аудиомодуль не установлен: сначала rafferty-spotify install') }
     Set-ItemProperty -Path $RunKey -Name $RunName -Value "`"$AudioExe`""
-    Write-Host '  [ok] Аудиомодуль будет запускаться при входе в Windows' -ForegroundColor Green
+    Write-Host (T '  [ok] The audio module will start when you sign in to Windows' '  [ok] Аудиомодуль будет запускаться при входе в Windows') -ForegroundColor Green
   } else {
     Remove-ItemProperty -Path $RunKey -Name $RunName -ErrorAction SilentlyContinue
-    Write-Host '  [ok] Автозапуск аудиомодуля выключен' -ForegroundColor Green
+    Write-Host (T '  [ok] The audio module no longer starts with Windows' '  [ok] Автозапуск аудиомодуля выключен') -ForegroundColor Green
   }
 }
 
@@ -191,7 +194,7 @@ function Install {
     if ($clean) {
       Copy-Item $Spa (Join-Path $BackupDir 'xpui.spa') -Force
       Set-Content (Join-Path $BackupDir 'version.txt') $ver -Encoding ascii
-      Write-Step "Резервная копия xpui.spa ($ver)"
+      Write-Step (T "Backing up xpui.spa ($ver)" "Резервная копия xpui.spa ($ver)")
     }
 
     Edit-Spa {
@@ -222,8 +225,8 @@ function Install {
     if (Test-Path $dv) { Set-ItemProperty -Path $UninstKey -Name DisplayVersion -Value ([IO.File]::ReadAllText($dv).Trim()) }
   }
   if (-not $NoAudio) { Install-Audio }
-  Write-Log "установлен в Spotify $ver"
-  Write-Host "  [ok] Rafferty установлен в Spotify $ver" -ForegroundColor Green
+  Write-Log (T "installed in Spotify $ver" "установлен в Spotify $ver")
+  Write-Host (T "  [ok] Rafferty is installed in Spotify $ver" "  [ok] Rafferty установлен в Spotify $ver") -ForegroundColor Green
   if (-not $NoRestart -and -not $NoKill) { Start-Process $SpotifyExe }
 }
 
@@ -258,14 +261,14 @@ function Test-Patched {
 function Repair {
   Test-Spotify
   if (Test-Patched) { return }
-  Write-Log "патч снят (Spotify $(Get-SpotifyVersion)), ставлю заново"
+  Write-Log (T "the patch is gone (Spotify $(Get-SpotifyVersion)), installing again" "патч снят (Spotify $(Get-SpotifyVersion)), ставлю заново")
   $script:NoKill = $true; $script:NoAudio = $true
-  try { Install } catch { Write-Log "repair: не вышло: $($_.Exception.Message)"; return }
+  try { Install } catch { Write-Log (T "repair: failed: $($_.Exception.Message)" "repair: не вышло: $($_.Exception.Message)"); return }
   # Spotify только что запустился после своего обновления — перезапускаем сразу,
   # пока музыка ещё не играет. Иначе Rafferty появится при следующем запуске.
   $p = Get-Process Spotify -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
   if ($p -and ((Get-Date) - $p.StartTime).TotalSeconds -lt 180) {
-    Write-Log 'Spotify запущен меньше 3 минут назад: перезапускаю'
+    Write-Log (T 'Spotify started less than 3 minutes ago: restarting it' 'Spotify запущен меньше 3 минут назад: перезапускаю')
     Stop-Spotify | Out-Null
     Start-Process $SpotifyExe
   }
@@ -287,26 +290,26 @@ function Update {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $headers = @{ 'User-Agent' = 'rafferty-updater' }
   try { $rel = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -UseBasicParsing }
-  catch { Write-Log "update: GitHub недоступен: $($_.Exception.Message)"; Repair; return }
+  catch { Write-Log (T "update: GitHub is unavailable: $($_.Exception.Message)" "update: GitHub недоступен: $($_.Exception.Message)"); Repair; return }
 
   $latest = $null
   try { $latest = [version]($rel.tag_name -replace '^v', '') } catch { }
   $current = Get-InstalledVersion
   if (-not $latest -or ($current -and $latest -le $current)) {
-    Write-Step "Последняя версия уже стоит ($current)"
-    Write-Log "update: последняя версия уже стоит ($current)"
+    Write-Step (T "You already have the latest version ($current)" "Последняя версия уже стоит ($current)")
+    Write-Log (T "update: already the latest version ($current)" "update: последняя версия уже стоит ($current)")
     Repair
     return
   }
   Write-Log "update: $current -> $latest"
-  Write-Step "Обновляю Rafferty: $current -> $latest"
+  Write-Step (T "Updating Rafferty: $current -> $latest" "Обновляю Rafferty: $current -> $latest")
 
   $zipA = $rel.assets | Where-Object { $_.name -eq 'rafferty.zip' }
   $sumA = $rel.assets | Where-Object { $_.name -eq 'rafferty.zip.sha256' }
-  if (-not $zipA -or -not $sumA) { Write-Log 'update: в релизе нет rafferty.zip'; return }
+  if (-not $zipA -or -not $sumA) { Write-Log (T 'update: the release has no rafferty.zip' 'update: в релизе нет rafferty.zip'); return }
   # Качаем только с GitHub и только файлы этого репозитория
   foreach ($a in @($zipA, $sumA)) {
-    if (-not "$($a.browser_download_url)".StartsWith("https://github.com/$repo/releases/download/", [StringComparison]::OrdinalIgnoreCase)) { Write-Log 'update: неожиданный адрес файла, отмена'; return }
+    if (-not "$($a.browser_download_url)".StartsWith("https://github.com/$repo/releases/download/", [StringComparison]::OrdinalIgnoreCase)) { Write-Log (T 'update: unexpected file address, cancelled' 'update: неожиданный адрес файла, отмена'); return }
   }
   $tmp = Join-Path $env:TEMP ('rafferty-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory $tmp | Out-Null
@@ -317,10 +320,10 @@ function Update {
     $sumPath = Join-Path $tmp 'rafferty.zip.sha256'
     Invoke-WebRequest $sumA.browser_download_url -OutFile $sumPath -Headers $headers -UseBasicParsing
     $expected = ([IO.File]::ReadAllText($sumPath).Trim() -split '\s+')[0].ToLower()
-    if ($expected -ne (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()) { Write-Log 'update: SHA-256 не совпал, отмена'; return }
+    if ($expected -ne (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()) { Write-Log (T 'update: SHA-256 does not match, cancelled' 'update: SHA-256 не совпал, отмена'); return }
     $pkg = Join-Path $tmp 'pkg'
     Expand-Archive $zipPath $pkg -Force
-    if (-not (Test-Path (Join-Path $pkg 'dist\rafferty.js'))) { Write-Log 'update: архив без dist'; return }
+    if (-not (Test-Path (Join-Path $pkg 'dist\rafferty.js'))) { Write-Log (T 'update: the archive has no dist' 'update: архив без dist'); return }
 
     Stop-Audio   # exe модуля занят, пока он работает
     Remove-Item (Join-Path $RaffHome 'dist') -Recurse -Force -ErrorAction SilentlyContinue
@@ -328,9 +331,9 @@ function Update {
     # Дальше — уже новым установщиком: Spotify не закрываем, модуль перезапускаем
     $ps = Join-Path $RaffHome 'rafferty.ps1'
     & powershell -NoProfile -ExecutionPolicy Bypass -File $ps install -NoKill
-    if ($LASTEXITCODE -eq 0) { Write-Log "update: установлена $latest" } else { Write-Log "update: файлы $latest скачаны, но Spotify не пропатчен (код $LASTEXITCODE)" }
+    if ($LASTEXITCODE -eq 0) { Write-Log (T "update: installed $latest" "update: установлена $latest") } else { Write-Log (T "update: $latest is downloaded, but Spotify was not patched (code $LASTEXITCODE)" "update: файлы $latest скачаны, но Spotify не пропатчен (код $LASTEXITCODE)") }
   } catch {
-    Write-Log "update: ошибка: $($_.Exception.Message)"
+    Write-Log (T "update: error: $($_.Exception.Message)" "update: ошибка: $($_.Exception.Message)")
   } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     if (-not (Get-Process rafferty-audio -ErrorAction SilentlyContinue)) { Start-Audio }
@@ -360,7 +363,7 @@ function Uninstall {
   Remove-ItemProperty -Path $RunKey -Name 'RaffertyAudio' -ErrorAction SilentlyContinue
   Remove-Item $AudioExe -Force -ErrorAction SilentlyContinue
   Remove-Item $UninstKey -Recurse -ErrorAction SilentlyContinue
-  Write-Host '  [ok] Rafferty удалён, Spotify в исходном виде' -ForegroundColor Green
+  Write-Host (T '  [ok] Rafferty is removed, Spotify is back to its original state' '  [ok] Rafferty удалён, Spotify в исходном виде') -ForegroundColor Green
   if ($hasSpotify -and -not $NoRestart) { Start-Process $SpotifyExe }
 }
 
@@ -375,12 +378,12 @@ function Status {
     $installed = ([System.IO.File]::ReadAllText((Join-Path $Folder 'index.html'))).Contains($Marker)
   }
   Write-Host "  Spotify:  $ver"
-  Write-Host ("  Rafferty: " + $(if ($installed) { 'установлен' } else { 'не установлен' }))
-  $audio = if (-not (Test-Path $AudioExe)) { 'не установлен' } elseif (Get-Process rafferty-audio -ErrorAction SilentlyContinue) { 'работает' } else { 'не запущен (rafferty-spotify audio)' }
-  $auto = if (Get-ItemProperty -Path $RunKey -Name $RunName -ErrorAction SilentlyContinue) { ', автозапуск включён' } else { '' }
-  Write-Host "  Аудиомодуль: $audio$auto"
+  Write-Host ("  Rafferty: " + $(if ($installed) { (T 'installed' 'установлен') } else { (T 'not installed' 'не установлен') }))
+  $audio = if (-not (Test-Path $AudioExe)) { (T 'not installed' 'не установлен') } elseif (Get-Process rafferty-audio -ErrorAction SilentlyContinue) { (T 'running' 'работает') } else { (T 'not running (rafferty-spotify audio)' 'не запущен (rafferty-spotify audio)') }
+  $auto = if (Get-ItemProperty -Path $RunKey -Name $RunName -ErrorAction SilentlyContinue) { (T ', starts with Windows' ', автозапуск включён') } else { '' }
+  Write-Host (T "  Audio module: $audio$auto" "  Аудиомодуль: $audio$auto")
   if (-not $installed -and (Test-Path (Join-Path $RaffHome 'installed-for.txt'))) {
-    Write-Host '  Похоже, Spotify обновился и снял патч. Выполните: rafferty-spotify install' -ForegroundColor Yellow
+    Write-Host (T '  Spotify seems to have updated and removed the patch. Run: rafferty-spotify install' '  Похоже, Spotify обновился и снял патч. Выполните: rafferty-spotify install') -ForegroundColor Yellow
   }
 }
 

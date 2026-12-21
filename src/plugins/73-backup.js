@@ -109,7 +109,7 @@ plugins.define({
         const all = Object.entries(B.lists), last = (l) => l.gone[l.gone.length - 1][0];
         const gone = all.filter(([, l]) => !l.dead && l.gone.length).sort((a, b) => last(b[1]) - last(a[1])), dead = all.filter(([, l]) => l.dead), n = all.filter(([k, l]) => !l.dead && k !== LIKED).length;
         box.replaceChildren(...[
-          ui.group(ui.row(busy ? "Сверяю плейлисты…" : B.t ? `Копия сделана ${ui.when(B.t)} в ${new Date(B.t).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}` : "Копии ещё нет",
+          ui.group(ui.row(busy ? "Сверяю плейлисты…" : B.t ? `Копия сделана ${ui.when(B.t)} в ${new Date(B.t).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })}` : "Копии ещё нет",
             error ? "Не получилось: " + error : B.t ? `${n} ${plural(n, "плейлист", "плейлиста", "плейлистов")} и любимые, ${songs(new Set(all.flatMap(([, l]) => l.u)).size)}` : "Первая сделается сама через пару минут после запуска Spotify",
             ui.button("Сверить сейчас", run, { kind: "primary" }))),
           dead.length ? h("h2", { class: "raf-h" }, "Удалённые плейлисты") : null,

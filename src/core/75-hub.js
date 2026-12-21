@@ -465,6 +465,9 @@ function pageSettings() {
 
   return h("div", { class: "raf-page is-split" },
     h("section", { class: "raf-section" }, h("h2", null, "Общие"),
+      row("Язык", "Spotify перезагрузит окно, музыка не прервётся", ui.select([{ value: "auto", label: "Как в Spotify" }, { value: "en", label: "English" }, { value: "ru", label: "Русский" }], settings.get("lang", "auto"), (v) => {
+        settings.set("lang", v === "auto" ? undefined : v); setTimeout(() => location.reload(), 250);
+      })),
       row("Каталог плагинов", "Адрес JSON-каталога сообщества: появится во вкладке «Плагины»", catalog)),
     updatesSection(row),
     h("section", { class: "raf-section" }, h("h2", null, "Горячие клавиши"),

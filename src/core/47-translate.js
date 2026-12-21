@@ -97,10 +97,10 @@ const trLoad = async (m, say, label) => {
 };
 let trQueue = Promise.resolve();
 const trRun = async (lang, texts, say) => {
-  const models = await trModels(), pairs = lang === "en" ? ["en-ru"] : models[lang + "-ru"] ? [lang + "-ru"] : [lang + "-en", "en-ru"], picks = pairs.map((p) => trPick(models, p));
+  const models = await trModels(), pairs = EN ? [lang + "-en"] : lang === "en" ? ["en-ru"] : models[lang + "-ru"] ? [lang + "-ru"] : [lang + "-en", "en-ru"], picks = pairs.map((p) => trPick(models, p));
   if (picks.includes(null)) return null;   // такого языка у переводчика нет
   const [glue, wasm] = await Promise.all([trFile("engine.js.gz"), trFile("engine.wasm.gz")]), loaded = [];
-  for (let i = 0; i < picks.length; i++) loaded.push(await trLoad(picks[i], say, pairs[i] === "en-ru" ? "переводчик" : "ещё один язык"));
+  for (let i = 0; i < picks.length; i++) loaded.push(await trLoad(picks[i], say, EN || pairs[i] === "en-ru" ? "переводчик" : "ещё один язык"));
   say("перевожу");
   const url = URL.createObjectURL(new Blob([`(${trPrelude})();\n`, glue], { type: "text/javascript" })), w = new Worker(url);
   try {
@@ -119,7 +119,7 @@ const trRun = async (lang, texts, say) => {
 
 R.translate = (texts, say = () => {}) => (trQueue = trQueue.catch(() => {}).then(async () => {
   const langs = trLangs(texts), out = texts.map(() => ""), groups = new Map();
-  texts.forEach((t, i) => { const l = langs[i]; if (l && l !== "ru") { if (!groups.has(l)) groups.set(l, new Map()); const g = groups.get(l), k = t.trim(); g.set(k, [...(g.get(k) || []), i]); } });
+  texts.forEach((t, i) => { const l = langs[i]; if (l && l !== LANG) { if (!groups.has(l)) groups.set(l, new Map()); const g = groups.get(l), k = t.trim(); g.set(k, [...(g.get(k) || []), i]); } });
   let missing = 0, done = 0;
   for (const [lang, lines] of groups) {
     const list = [...lines.keys()];

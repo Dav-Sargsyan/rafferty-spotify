@@ -32,7 +32,6 @@ plugins.define({
       const m = Math.round(t / 60000);
       return m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${Math.max(1, m)} мин`;
     };
-    const plural = (n) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? "трек" : a >= 2 && a <= 4 && (b < 12 || b > 14) ? "трека" : "треков"; };
 
     const hide = () => { clearTimeout(hideT); if (!card) return; const c = card; card = null; c.classList.remove("is-on"); setTimeout(() => c.remove(), 200); };
     const hideSoon = (t = 300) => { clearTimeout(hideT); hideT = setTimeout(hide, t); };
@@ -49,7 +48,7 @@ plugins.define({
       const el = h("div", { class: "raf-nextcard", role: "status" },
         h("img", { src: R.imageUrl(nx, "small") || "", alt: "" }),
         h("div", null, h("b", null, "Дальше: " + (nx.name || "")), h("span", null, player.artists(nx)),
-          withQueue && real.length ? h("span", null, `Ещё ${real.length} ${plural(real.length)}, ${span(left)}`) : null),
+          withQueue && real.length ? h("span", null, `Ещё ${real.length} ${plural(real.length, "трек", "трека", "треков")}, ${span(left)}`) : null),
         h("button", { title: "Убрать из очереди", "aria-label": "Убрать из очереди", onClick: async () => {
           try { await player.api.removeFromQueue([{ uri: nx.uri, uid: nx.uid }]); R.toast(`Убрал «${nx.name}» из очереди`); }
           catch (e) { R.toast("Не получилось убрать: " + e.message, { kind: "err" }); }

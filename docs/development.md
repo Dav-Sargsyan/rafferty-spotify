@@ -1,15 +1,17 @@
-# Разработка
+# Development
 
-## Свой плагин
+[Русский](development.ru.md)
 
-Плагин — обычный файл `.js`. Установить его можно в меню Rafferty на странице «Плагины»: по ссылке или из файла.
+## Your own plugin
+
+A plugin is a regular `.js` file. Install it from the Plugins page of the Rafferty menu, by link or from a file.
 
 ```js
 Rafferty.plugins.define({
   id: "hello",
-  name: "Привет",
-  description: "Показывает название песни, когда она меняется",
-  settings: [{ key: "loud", type: "toggle", label: "Большими буквами", default: false }],
+  name: "Hello",
+  description: "Shows the song title when it changes",
+  settings: [{ key: "loud", type: "toggle", label: "In capital letters", default: false }],
   start(ctx) {
     ctx.on(Rafferty.player, "songchange", (s) => {
       ctx.toast(ctx.get("loud") ? s.item.name.toUpperCase() : s.item.name);
@@ -18,38 +20,41 @@ Rafferty.plugins.define({
 });
 ```
 
-Всё, что подключено через `ctx`, само убирается при выключении плагина:
+Everything connected through `ctx` is cleaned up when the plugin is turned off:
 
 | | |
 |:--|:--|
-| `ctx.get(key)`, `ctx.set(key, value)` | настройки плагина |
-| `ctx.css(text)` | стили |
-| `ctx.watch(selector, fn)` | вызвать `fn`, когда элемент появился на странице |
-| `ctx.on(emitter, event, fn)`, `ctx.listen(target, event, fn)` | события Rafferty и браузера |
-| `ctx.hotkey("ctrl+shift+x", fn, "Название")` | сочетание клавиш, которое можно переназначить |
-| `ctx.toast(text)` | уведомление |
-| `ctx.onStop(fn)` | что сделать при выключении |
+| `ctx.get(key)`, `ctx.set(key, value)` | plugin settings |
+| `ctx.css(text)` | styles |
+| `ctx.watch(selector, fn)` | call `fn` when an element appears on the page |
+| `ctx.on(emitter, event, fn)`, `ctx.listen(target, event, fn)` | Rafferty and browser events |
+| `ctx.hotkey("ctrl+shift+x", fn, "Title")` | a keyboard shortcut the user can change |
+| `ctx.toast(text)` | a notification |
+| `ctx.onStop(fn)` | what to do when the plugin is turned off |
 
-Плеер: `Rafferty.player` — `state`, `item()`, `position()`, `toggle()`, `next()`, `seek(ms)`. Сервисы Spotify: `Rafferty.svc("PlayerAPI")`. Внутренние модули: `Rafferty.modules.findByProps(...)`.
+Player: `Rafferty.player` has `state`, `item()`, `position()`, `toggle()`, `next()`, `seek(ms)`. Spotify services: `Rafferty.svc("PlayerAPI")`. Internal modules: `Rafferty.modules.findByProps(...)`.
 
-Плагин получает полный доступ к вашему Spotify. Ставьте только те, которым доверяете.
+A plugin gets full access to your Spotify. Only install the ones you trust.
 
-## Как это устроено
+Avoid `:has()` on `html`, `body` and other large containers in your styles: it makes Chrome recalculate the whole page after every small change.
 
-| Часть | Файл |
+## How it works
+
+| Part | File |
 |:--|:--|
-| Установка и обновление | `tools/rafferty.ps1` добавляет одну строку в `index.html` внутри `xpui.spa` и папку `rafferty/`. Код Spotify не меняется |
-| Доступ к Spotify | `src/core/10-modules.js`, `src/core/30-platform.js` находят модули и сервисы во время работы |
-| Плагины | `src/core/50-plugins.js`: ошибка одного плагина не задевает остальные |
-| Темы | `src/core/60-themes.js`, `src/styles/skin-*.css` |
-| Звук | `tools/audio/RaffertyAudio.cs` берёт звук только Spotify (WASAPI process loopback), обрабатывает и выводит на колонки |
-| Установщик | `tools/setup/RaffertySetup.cs` |
+| Install and update | `tools/rafferty.ps1` adds one line to `index.html` inside `xpui.spa` and a `rafferty/` folder. Spotify's own code is not changed |
+| Access to Spotify | `src/core/10-modules.js`, `src/core/30-platform.js` find modules and services at runtime |
+| Plugins | `src/core/50-plugins.js`: an error in one plugin does not affect the others |
+| Themes | `src/core/60-themes.js`, `src/styles/skin-*.css` |
+| Languages | Texts in the source are in Russian, their English versions are in `src/i18n/en.json`. `tools/i18n.mjs` joins them during the build and stops it if a translation is missing |
+| Sound | `tools/audio/RaffertyAudio.cs` captures only Spotify's sound (WASAPI process loopback), processes it and plays it through your speakers |
+| Installer | `tools/setup/RaffertySetup.cs` |
 
-Пока усиление или эквалайзер включены, звуковой модуль убавляет Spotify в микшере Windows почти до нуля и играет обработанный звук сам. При выключении громкость в микшере возвращается.
+While the boost or the equalizer is on, the audio module turns Spotify down almost to zero in the Windows mixer and plays the processed sound itself. When you turn them off, the mixer volume is restored.
 
-## Сборка
+## Build
 
-Нужен Node.js, зависимостей нет.
+You need Node.js, there are no dependencies.
 
 ```powershell
 node build.mjs
@@ -59,22 +64,22 @@ node build.mjs
 powershell -ExecutionPolicy Bypass -File tools/rafferty.ps1 install
 ```
 
-`node build.mjs --release` собирает в папку `release/` архив и `RaffertySetup.exe`.
+`node build.mjs --release` puts the archive and `RaffertySetup.exe` into the `release/` folder.
 
-## Командная строка
+## Command line
 
-| Команда | Что делает |
+| Command | What it does |
 |:--|:--|
-| `rafferty-spotify status` | что установлено и работает |
-| `rafferty-spotify update` | обновить сейчас |
-| `rafferty-spotify install` | поставить в Spotify заново |
-| `rafferty-spotify uninstall` | удалить и вернуть Spotify как было |
-| `rafferty-spotify autostart-off` | не запускать звуковой модуль вместе с Windows |
+| `rafferty-spotify status` | what is installed and running |
+| `rafferty-spotify update` | update now |
+| `rafferty-spotify install` | install into Spotify again |
+| `rafferty-spotify uninstall` | remove it and restore Spotify |
+| `rafferty-spotify autostart-off` | do not start the audio module with Windows |
 
-Установка одной командой, без `.exe`:
+Install with one command, without the `.exe`:
 
 ```powershell
 irm https://raw.githubusercontent.com/Dav-Sargsyan/rafferty-spotify/main/install.ps1 | iex
 ```
 
-Тихая установка: `RaffertySetup.exe /quiet`, удаление: `RaffertySetup.exe /uninstall`. Журналы лежат в `%LOCALAPPDATA%\rafferty-spotify`.
+Silent install: `RaffertySetup.exe /quiet`, removal: `RaffertySetup.exe /uninstall`. Logs are in `%LOCALAPPDATA%\rafferty-spotify`.

@@ -3,7 +3,7 @@
 const lib = (R.lib = new Emitter());
 const idOf = (uri) => String(uri || "").split(":").pop();
 const SPCLIENT = "https://spclient.wg.spotify.com";
-const plural = (n, one, few, many) => { const a = Math.abs(n) % 10, b = Math.abs(n) % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+const plural = (n, one, few, many) => { if (EN) return Math.abs(n) === 1 ? one : many; const a = Math.abs(n) % 10, b = Math.abs(n) % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 const songs = (n) => `${n} ${plural(n, "песня", "песни", "песен")}`;
 const pool = async (list, n, fn) => { let i = 0; const w = async () => { while (i < list.length) { const k = i++; await fn(list[k], k); } }; await Promise.all(Array.from({ length: Math.min(n, list.length) }, w)); };
 
