@@ -1125,7 +1125,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "13";
+        public const string Version = "14";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1262,6 +1262,8 @@ namespace RaffertyAudio
 
         static string loggedError = "";
         static bool again;   // сменились колонки: включаемся на новых сразу
+
+        public static bool Boosting { get { return active; } }
 
         static void AudioLoop()
         {

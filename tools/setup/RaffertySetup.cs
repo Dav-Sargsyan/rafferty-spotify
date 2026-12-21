@@ -14,6 +14,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
 using System.IO.Compression;
@@ -65,6 +66,12 @@ namespace Rafferty.Setup
         {
             try { return File.ReadAllText(Path.Combine(Home, @"dist\version.txt")).Trim(); }
             catch { return null; }
+        }
+
+        static bool Autostarts()
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                return k != null && k.GetValue("RaffertySpotify") != null;
         }
 
         public static bool SpotifyInstalled() { return File.Exists(SpotifyExe); }
@@ -229,21 +236,22 @@ namespace Rafferty.Setup
             }
         }
 
-        public static void Install(bool autostart, bool restartSpotify, Action<string> step, Action<string> log)
+        public static void Install(bool restartSpotify, Action<string> step, Action<string> log)
         {
             if (!SpotifyInstalled())
                 throw new Exception("Spotify не найден. Установите его с spotify.com/download (версия из Microsoft Store не подходит) и запустите установщик снова.");
             string version = PackageVersion();
-            step("Останавливаю аудиомодуль…");
+            bool autostart = InstalledVersion() == null || Autostarts();   // выключенный человеком автозапуск не возвращаем
+            step("Готовлю место…");
             KillAudio();
             step("Копирую файлы…");
             Extract();
             AddCommand();
             Register(version);
-            step(restartSpotify ? "Устанавливаю в Spotify (он перезапустится)…" : "Устанавливаю в Spotify…");
+            step(restartSpotify ? "Добавляю в Spotify, он перезапустится…" : "Добавляю в Spotify…");
             int code = RunScript("install" + (restartSpotify ? "" : " -NoKill"), log);
-            if (code != 0) throw new Exception("Установка в Spotify не удалась (код " + code + "). Подробности выше.");
-            step(autostart ? "Включаю автозапуск и автообновление…" : "Выключаю автозапуск…");
+            if (code != 0) throw new Exception("Установка в Spotify не удалась (код " + code + ").");
+            step("Почти готово…");
             RunScript(autostart ? "autostart" : "autostart-off", log);
         }
 
@@ -274,135 +282,22 @@ namespace Rafferty.Setup
     }
 
     // ---------- Окно ----------
+    // Вид как у сайта: тёмный фон с цветным свечением, логотип, один переключатель и одна белая кнопка.
     static class Palette
     {
-        public static readonly Color Bg = Color.FromArgb(14, 14, 20);
-        public static readonly Color Panel = Color.FromArgb(24, 24, 33);
-        public static readonly Color Line = Color.FromArgb(44, 44, 58);
-        public static readonly Color Text = Color.FromArgb(245, 245, 247);
-        public static readonly Color Sub = Color.FromArgb(150, 150, 165);
-        public static readonly Color Accent = Color.FromArgb(167, 139, 250);
-        public static readonly Color AccentLight = Color.FromArgb(221, 211, 253);
-        public static readonly Color Ok = Color.FromArgb(52, 211, 153);
-        public static readonly Color Err = Color.FromArgb(255, 128, 149);
-    }
-
-    class FlatButton : Control
-    {
-        public bool Primary;
-        bool hover, down;
-        public FlatButton(string text, bool primary)
-        {
-            Text = text; Primary = primary;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            Cursor = Cursors.Hand;
-            Font = new Font("Segoe UI Semibold", 10f);
-            Size = new Size(140, 40);
-            BackColor = Color.Transparent;
-        }
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
-        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath path = Ui.Round(r, Height / 2))
-            {
-                Color fill = Primary ? Palette.Accent : (hover ? Color.FromArgb(38, 38, 50) : Palette.Panel);
-                if (Primary && hover) fill = Color.FromArgb(185, 162, 251);
-                if (down) fill = ControlPaint.Dark(fill, 0.05f);
-                if (!Enabled) fill = Color.FromArgb(40, 40, 50);
-                using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, path);
-                if (!Primary) using (Pen p = new Pen(Palette.Line)) g.DrawPath(p, path);
-            }
-            Color tc = !Enabled ? Palette.Sub : (Primary ? Color.FromArgb(12, 10, 20) : Palette.Text);
-            TextRenderer.DrawText(g, Text, Font, r, tc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-    }
-
-    class CheckRow : Control
-    {
-        public bool Checked = true;
-        public string Hint;
-        public CheckRow(string text, string hint)
-        {
-            Text = text; Hint = hint;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
-            Font = new Font("Segoe UI Semibold", 10f);
-            Height = 46;
-        }
-        protected override void OnClick(EventArgs e) { if (Enabled) { Checked = !Checked; Invalidate(); } base.OnClick(e); }
-        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Palette.Bg);
-            float k = Height / 46f;
-            int s = (int)(20 * k), y = (int)(4 * k);
-            Rectangle box = new Rectangle(0, y, s, s);
-            using (GraphicsPath p = Ui.Round(box, (int)(6 * k)))
-            {
-                if (Checked) using (SolidBrush b = new SolidBrush(Enabled ? Palette.Accent : Palette.Line)) g.FillPath(b, p);
-                else using (Pen pen = new Pen(Palette.Sub, 1.6f)) g.DrawPath(pen, p);
-            }
-            if (Checked)
-                using (Pen pen = new Pen(Color.FromArgb(12, 10, 20), 2.4f * k))
-                {
-                    pen.StartCap = pen.EndCap = LineCap.Round;
-                    g.DrawLines(pen, new PointF[] { new PointF(5 * k, y + 10.5f * k), new PointF(8.6f * k, y + 14 * k), new PointF(15 * k, y + 6.5f * k) });
-                }
-            int tx = s + (int)(12 * k);
-            TextRenderer.DrawText(g, Text, Font, new Point(tx, y - (int)(2 * k)), Enabled ? Palette.Text : Palette.Sub);
-            using (Font f = new Font("Segoe UI", 9f))
-                TextRenderer.DrawText(g, Hint, f, new Point(tx, y + (int)(20 * k)), Palette.Sub);
-        }
-    }
-
-    class Bar : Control
-    {
-        public bool Busy;
-        public float Done = -1;   // 0..1 для завершения, -1 — бегущая полоса
-        float phase;
-        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-        public Color Fill = Palette.Accent;
-        public Bar()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Height = 6;
-            timer.Interval = 16;
-            timer.Tick += delegate { phase += 0.012f; if (phase > 1.4f) phase = -0.4f; Invalidate(); };
-        }
-        public void Start() { Busy = true; Done = -1; Fill = Palette.Accent; timer.Start(); Invalidate(); }
-        public void Finish(Color c) { Busy = false; Done = 1; Fill = c; timer.Stop(); Invalidate(); }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Palette.Bg);
-            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath p = Ui.Round(r, Height / 2)) using (SolidBrush b = new SolidBrush(Palette.Panel)) g.FillPath(b, p);
-            if (!Busy && Done < 0) return;
-            RectangleF seg = Busy ? new RectangleF(phase * Width, 0, Width * 0.35f, Height - 1) : new RectangleF(0, 0, Width - 1, Height - 1);
-            g.SetClip(r);
-            using (GraphicsPath p = Ui.Round(Rectangle.Round(seg), Height / 2))
-            using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(seg.X - 1, 0, seg.Width + 2, Height), Busy ? Palette.AccentLight : Fill, Fill, 0f))
-                g.FillPath(b, p);
-        }
+        public static readonly Color Bg = Color.FromArgb(21, 19, 28);
+        public static readonly Color Text = Color.FromArgb(250, 248, 245);
+        public static readonly Color Sub = Color.FromArgb(184, 179, 190);
+        public static readonly Color Ink = Color.FromArgb(21, 19, 28);
+        public static readonly Color Err = Color.FromArgb(255, 158, 140);
     }
 
     static class Ui
     {
-        public static GraphicsPath Round(Rectangle r, int radius)
+        public static GraphicsPath Round(RectangleF r, float radius)
         {
             GraphicsPath p = new GraphicsPath();
-            int d = Math.Max(1, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
+            float d = Math.Max(0.5f, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
             p.AddArc(r.X, r.Y, d, d, 180, 90);
             p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
@@ -411,181 +306,357 @@ namespace Rafferty.Setup
             return p;
         }
 
+        public static Font Font(float px, bool bold) { return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel); }
+
+        public static void Center(Graphics g, string text, Font f, Color c, RectangleF r)
+        {
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            using (SolidBrush b = new SolidBrush(c))
+            {
+                sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
+                g.DrawString(text, f, b, r, sf);
+            }
+        }
+
+        // Свечение считаем по точкам и чуть зерним: обычный градиент на тёмном фоне идёт полосами
+        public static Bitmap Glow(int w, int h, float k)
+        {
+            Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+            BitmapData d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            byte[] row = new byte[d.Stride];
+            Random rnd = new Random(7);
+            // x, y, ширина, высота пятна, цвет
+            float[][] spots =
+            {
+                new float[] { 400, 20, 190, 170, 158, 92, 22 },
+                new float[] { 40, 70, 170, 150, 104, 34, 66 },
+                new float[] { 210, 250, 230, 120, 10, 62, 74 }
+            };
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    double r = 21, g = 19, b = 28;
+                    foreach (float[] s in spots)
+                    {
+                        double dx = (x / k - s[0]) / s[2], dy = (y / k - s[1]) / s[3], a = Math.Exp(-(dx * dx + dy * dy) * 1.15) * 0.85;
+                        r += (s[4] - r) * a; g += (s[5] - g) * a; b += (s[6] - b) * a;
+                    }
+                    double n = rnd.NextDouble();
+                    row[x * 4] = (byte)(b + n); row[x * 4 + 1] = (byte)(g + n); row[x * 4 + 2] = (byte)(r + n);
+                }
+                Marshal.Copy(row, 0, new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), d.Stride);
+            }
+            bmp.UnlockBits(d);
+            return bmp;
+        }
+
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-        public static void DarkTitle(Form f)
+        public static void Chrome(Form f)
         {
             try
             {
-                int on = 1;
-                DwmSetWindowAttribute(f.Handle, 20, ref on, 4);          // тёмный заголовок
-                int caption = 0x00140E0E;                                // COLORREF 0x00BBGGRR = Palette.Bg
-                DwmSetWindowAttribute(f.Handle, 35, ref caption, 4);
+                int round = 2, border = 0x00403438;                      // COLORREF 0x00BBGGRR
+                DwmSetWindowAttribute(f.Handle, 33, ref round, 4);       // скруглённые углы Windows 11
+                DwmSetWindowAttribute(f.Handle, 34, ref border, 4);
             }
             catch { }
         }
+    }
 
-        // Иконка окна: тот же значок, что в Spotify рядом со стрелками
-        public static Icon MakeIcon()
+    // Общее для кнопок и переключателей: прозрачный фон, клавиатура, плавное состояние
+    abstract class Soft : Control
+    {
+        protected bool Hover, Down;
+        protected float Anim;                 // 0..1, к Target()
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        protected Soft(string text)
         {
-            Bitmap bmp = new Bitmap(64, 64);
-            using (Graphics g = Graphics.FromImage(bmp))
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            Text = text; AccessibleName = text;
+            timer.Interval = 15;
+            timer.Tick += delegate
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                using (GraphicsPath p = Round(new Rectangle(2, 2, 60, 60), 16))
-                using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, 64, 64), Palette.AccentLight, Palette.Accent, 45f))
-                    g.FillPath(b, p);
-                using (Font f = new Font("Gabriola", 46f, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(20, 14, 36)))
-                {
-                    StringFormat sf = new StringFormat();
-                    sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
-                    g.DrawString("r", f, b, new RectangleF(0, 4, 64, 64), sf);
-                }
-            }
-            return Icon.FromHandle(bmp.GetHicon());
+                float t = Target(); Anim += (t - Anim) * 0.3f;
+                if (Math.Abs(t - Anim) < 0.01f) { Anim = t; timer.Stop(); }
+                Invalidate();
+            };
         }
+        protected abstract float Target();
+        protected void Animate() { timer.Start(); Invalidate(); }
+        protected float K { get { return DeviceDpi / 96f; } }
+        protected override void OnMouseEnter(EventArgs e) { Hover = true; Animate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { Hover = Down = false; Animate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { Down = true; Animate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { Down = false; Animate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnTextChanged(EventArgs e) { AccessibleName = Text; Invalidate(); base.OnTextChanged(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); } base.OnKeyDown(e); }
+        protected override void Dispose(bool d) { if (d) timer.Dispose(); base.Dispose(d); }
+        // Рамка фокуса видна, только когда по окну ходят клавишей Tab
+        protected void Ring(Graphics g, RectangleF r, float radius)
+        {
+            if (!Focused || !ShowFocusCues) return;
+            using (GraphicsPath p = Ui.Round(r, radius)) using (Pen pen = new Pen(Color.FromArgb(200, 255, 255, 255), 2 * K)) g.DrawPath(pen, p);
+        }
+    }
+
+    class PillButton : Soft
+    {
+        public PillButton(string text) : base(text) { AccessibleRole = AccessibleRole.PushButton; }
+        protected override float Target() { return Down ? -1 : Hover ? 1 : 0; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; float k = K;
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            float d = (3 - Anim) * k;            // под мышью чуть больше, при нажатии чуть меньше
+            RectangleF r = new RectangleF(d, d, Width - 2 * d, Height - 2 * d);
+            using (GraphicsPath p = Ui.Round(r, r.Height / 2)) using (SolidBrush b = new SolidBrush(Enabled ? Color.White : Color.FromArgb(34, 255, 255, 255))) g.FillPath(b, p);
+            using (Font f = Ui.Font(16 * k, true)) Ui.Center(g, Text, f, Enabled ? Palette.Ink : Palette.Sub, new RectangleF(0, 0, Width, Height));
+            if (Focused && ShowFocusCues) using (GraphicsPath p = Ui.Round(RectangleF.Inflate(r, -4 * k, -4 * k), r.Height / 2)) using (Pen pen = new Pen(Palette.Ink, 1.6f * k)) g.DrawPath(pen, p);
+        }
+    }
+
+    class SwitchRow : Soft
+    {
+        public bool Checked = true;
+        public SwitchRow(string text) : base(text) { AccessibleRole = AccessibleRole.CheckButton; Anim = 1; }
+        protected override float Target() { return Checked ? 1 : 0; }
+        protected override void OnClick(EventArgs e) { Checked = !Checked; Animate(); base.OnClick(e); }
+        protected override AccessibleObject CreateAccessibilityInstance() { return new Access(this); }
+        class Access : ControlAccessibleObject
+        {
+            readonly SwitchRow row;
+            public Access(SwitchRow r) : base(r) { row = r; }
+            public override AccessibleStates State { get { return base.State | (row.Checked ? AccessibleStates.Checked : AccessibleStates.None); } }
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; float k = K;
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            using (Font f = Ui.Font(15 * k, false)) using (SolidBrush b = new SolidBrush(Palette.Text)) using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            {
+                sf.LineAlignment = StringAlignment.Center; sf.FormatFlags |= StringFormatFlags.NoWrap;
+                g.DrawString(Text, f, b, new RectangleF(0, 0, Width - 50 * k, Height), sf);
+            }
+            RectangleF t = new RectangleF(Width - 45 * k, (Height - 24 * k) / 2, 42 * k, 24 * k);
+            using (GraphicsPath p = Ui.Round(t, t.Height / 2)) using (SolidBrush b = new SolidBrush(Mix(Color.FromArgb(Hover ? 70 : 52, 255, 255, 255), Color.White, Anim))) g.FillPath(b, p);
+            float s = 18 * k, x = t.X + 3 * k + (t.Width - s - 6 * k) * Anim;
+            using (SolidBrush b = new SolidBrush(Mix(Palette.Text, Palette.Ink, Anim))) g.FillEllipse(b, x, t.Y + 3 * k, s, s);
+            Ring(g, RectangleF.Inflate(t, 2 * k, 2 * k), t.Height);
+        }
+        static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+    }
+
+    class CloseButton : Soft
+    {
+        public CloseButton() : base("Закрыть") { AccessibleRole = AccessibleRole.PushButton; }
+        protected override float Target() { return Hover ? 1 : 0; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; float k = K, c = Width / 2f, a = 5 * k;
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(38 * Anim), 255, 255, 255))) g.FillEllipse(b, 0, 0, Width, Height);
+            if (!Enabled) return;
+            using (Pen p = new Pen(Color.FromArgb(190 + (int)(60 * Anim), 255, 255, 255), 1.6f * k))
+            {
+                p.StartCap = p.EndCap = LineCap.Round;
+                g.DrawLine(p, c - a, c - a, c + a, c + a); g.DrawLine(p, c + a, c - a, c - a, c + a);
+            }
+            Ring(g, new RectangleF(k, k, Width - 2 * k, Height - 2 * k), Width);
+        }
+    }
+
+    class Bar : Control
+    {
+        float phase = -0.4f;
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        public Bar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            timer.Interval = 16;
+            timer.Tick += delegate { phase += 0.014f; if (phase > 1.1f) phase = -0.4f; Invalidate(); };
+        }
+        protected override void OnVisibleChanged(EventArgs e) { timer.Enabled = Visible; base.OnVisibleChanged(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using (GraphicsPath p = Ui.Round(new RectangleF(0, 0, Width, Height), Height / 2f))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillPath(b, p);
+            float x0 = Math.Max(0, phase * Width), x1 = Math.Min(Width, (phase + 0.4f) * Width);
+            if (x1 - x0 < 1) return;
+            using (GraphicsPath p = Ui.Round(new RectangleF(x0, 0, x1 - x0, Height), Height / 2f))
+            using (SolidBrush b = new SolidBrush(Color.White)) g.FillPath(b, p);
+        }
+        protected override void Dispose(bool d) { if (d) timer.Dispose(); base.Dispose(d); }
     }
 
     class SetupForm : Form
     {
+        enum Stage { Ready, NoSpotify, Working, Failed, Finished }
+        const int W = 460, H = 440, LogH = 170;
+
         readonly bool uninstallMode;
         readonly string pkgVersion = Core.PackageVersion();
         readonly string installed = Core.InstalledVersion();
-        readonly Label status = new Label();
+        readonly SwitchRow restart = new SwitchRow("Сразу перезапустить Spotify");
+        readonly PillButton main = new PillButton("");
+        readonly CloseButton close = new CloseButton();
         readonly Bar bar = new Bar();
         readonly TextBox logBox = new TextBox();
-        readonly Label details = new Label();
-        int baseHeight;
-        readonly CheckRow autostart = new CheckRow("Запускать вместе с Windows", "Sound Booster и автообновление Rafferty работают в фоне");
-        readonly CheckRow restart = new CheckRow("Перезапустить Spotify сейчас", "Иначе Rafferty появится при следующем запуске Spotify");
-        readonly FlatButton main;
-        readonly FlatButton second;
-        bool working, finished, deleteHome;
+        readonly LinkLabel details = new LinkLabel();
+        Stage stage;
+        string status = "";
+        bool deleteHome;
+        Bitmap back;
 
         public SetupForm(bool uninstall)
         {
             uninstallMode = uninstall;
             Text = uninstall ? "Удаление Rafferty" : "Установка Rafferty";
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            ClientSize = new Size(560, uninstall ? 300 : 404);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            AutoScaleMode = AutoScaleMode.None;           // размеры считаем сами, см. Place
+            FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Palette.Bg;
-            ForeColor = Palette.Text;
-            Font = new Font("Segoe UI", 9.5f);
             DoubleBuffered = true;
-            // Иконка окна — та же, что у файла установщика
-            try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); }
-            catch { try { Icon = Ui.MakeIcon(); } catch { } }
+            KeyPreview = true;
+            try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
 
-            int x = 36, w = ClientSize.Width - 72, y = 132;
-            if (!uninstall)
-            {
-                autostart.SetBounds(x, y, w, 46); y += 56;
-                restart.SetBounds(x, y, w, 46); y += 64;
-                Controls.Add(autostart);
-                Controls.Add(restart);
-            }
-            else y += 8;
+            logBox.Multiline = true; logBox.ReadOnly = true; logBox.BorderStyle = BorderStyle.None; logBox.TabStop = false;
+            logBox.ScrollBars = ScrollBars.None;          // светлая системная полоса выбивается; колесо мыши работает
+            logBox.BackColor = Palette.Bg; logBox.ForeColor = Palette.Sub;
+            details.BackColor = Color.Transparent; details.TextAlign = ContentAlignment.MiddleCenter;
+            details.LinkColor = details.ActiveLinkColor = Palette.Sub; details.LinkBehavior = LinkBehavior.HoverUnderline;
 
-            status.SetBounds(x, y, w, 24);
-            status.ForeColor = Palette.Text;
-            status.Font = new Font("Segoe UI Semibold", 10f);
-            status.Text = uninstall
-                ? "Spotify вернётся в исходный вид, файлы Rafferty будут удалены."
-                : (Core.SpotifyInstalled() ? (installed != null ? "Сейчас установлена версия " + installed + "." : "Всё готово к установке.") : "Spotify не найден: сначала установите его с spotify.com/download.");
-            if (!uninstall && !Core.SpotifyInstalled()) status.ForeColor = Palette.Err;
-            Controls.Add(status);
-            y += 32;
-            bar.SetBounds(x, y, w, 6);
-            bar.Visible = false;                  // пустая полоса до начала установки выглядит как поле ввода
-            Controls.Add(bar);
-
-            // Журнал спрятан под окном: «Подробнее» раздвигает окно вниз
-            logBox.Multiline = true;
-            logBox.ReadOnly = true;
-            logBox.ScrollBars = ScrollBars.None;   // светлая системная полоса выбивается из тёмного окна; колесо мыши работает
-            logBox.BorderStyle = BorderStyle.None;
-            logBox.BackColor = Palette.Panel;
-            logBox.ForeColor = Palette.Sub;
-            logBox.Font = new Font("Consolas", 8.5f);
-            logBox.SetBounds(x, ClientSize.Height + 4, w, 150);
-            Controls.Add(logBox);
-            details.Text = "Подробнее";
-            details.ForeColor = Palette.Sub;
-            details.Font = new Font("Segoe UI", 9.5f, FontStyle.Underline);
-            details.Cursor = Cursors.Hand;
-            details.AutoSize = true;
-            details.Visible = false;
-            details.Location = new Point(x, ClientSize.Height - 52);
-            details.Click += delegate { ToggleLog(); };
-            Controls.Add(details);
-
-            main = new FlatButton(uninstall ? "Удалить" : (installed == null ? "Установить" : (installed == pkgVersion ? "Переустановить" : "Обновить")), true);
-            second = new FlatButton("Отмена", false);
-            main.Location = new Point(ClientSize.Width - 36 - main.Width, ClientSize.Height - 62);
-            second.Location = new Point(main.Left - 12 - second.Width, main.Top);
-            main.Click += delegate { if (finished) Close(); else if (!working) Go(); };
-            second.Click += delegate { if (!working) Close(); };
-            Controls.Add(main);
-            Controls.Add(second);
-            AcceptButtonLike();
+            main.Click += delegate { Press(); };
+            close.Click += delegate { Close(); };
+            details.LinkClicked += delegate { ShowLog(!logBox.Visible); };
+            Controls.AddRange(new Control[] { restart, bar, main, details, close, logBox });
+            logBox.Visible = false;
+            Place();
+            Set(!uninstall && !Core.SpotifyInstalled() ? Stage.NoSpotify : Stage.Ready, null);
         }
 
-        void ToggleLog() { ShowLog(ClientSize.Height == baseHeight); }
+        float K { get { return DeviceDpi / 96f; } }
+        void Put(Control c, float x, float y, float w, float h) { float k = K; c.SetBounds((int)(x * k), (int)(y * k), (int)(w * k), (int)(h * k)); }
+        void Place()
+        {
+            ClientSize = new Size((int)(W * K), (int)(H * K));
+            Put(restart, 40, 256, W - 80, 44);
+            Put(bar, 40, 300, W - 80, 4);
+            Put(main, 37, 341, W - 74, 54);
+            Put(details, 40, 402, W - 80, 24);
+            Put(close, W - 48, 12, 36, 36);
+            Put(logBox, 40, H + 4, W - 80, LogH - 28);
+            details.Font = Ui.Font(13 * K, false);
+            logBox.Font = new Font("Consolas", 11.5f * K, GraphicsUnit.Pixel);
+        }
+
+        void Set(Stage s, string text)
+        {
+            stage = s;
+            bool rows = s == Stage.Ready && !uninstallMode;
+            restart.Visible = rows;
+            bar.Visible = s == Stage.Working;
+            details.Visible = s == Stage.Working || s == Stage.Failed;
+            details.Text = logBox.Visible ? "Скрыть подробности" : "Подробнее";
+            close.Enabled = main.Enabled = s != Stage.Working;
+            switch (s)
+            {
+                case Stage.Ready: main.Text = uninstallMode ? "Удалить" : installed == null ? "Установить" : installed == pkgVersion ? "Переустановить" : "Обновить"; break;
+                case Stage.NoSpotify: main.Text = "Скачать Spotify"; break;
+                case Stage.Working: main.Text = uninstallMode ? "Удаляю" : "Устанавливаю"; break;
+                case Stage.Failed: main.Text = "Повторить"; break;
+                case Stage.Finished: main.Text = "Готово"; break;
+            }
+            status = text ?? (s == Stage.NoSpotify ? "Сначала установите Spotify с официального сайта. Версия из Microsoft Store не подойдёт."
+                : s == Stage.Ready && uninstallMode ? "Spotify станет таким, каким был до установки." : "");
+            AccessibleDescription = status;
+            Invalidate();
+        }
+
+        void Press()
+        {
+            if (stage == Stage.Finished) Close();
+            else if (stage == Stage.NoSpotify) { try { Process.Start("https://www.spotify.com/download/windows/"); } catch { } }
+            else if (stage != Stage.Working) Go();
+        }
+
         void ShowLog(bool show)
         {
-            if (baseHeight == 0) baseHeight = ClientSize.Height;
-            int extra = logBox.Bottom - baseHeight + (int)(24 * DeviceDpi / 96f);
-            ClientSize = new Size(ClientSize.Width, show ? baseHeight + extra : baseHeight);
+            logBox.Visible = show;
+            ClientSize = new Size(ClientSize.Width, (int)((show ? H + LogH : H) * K));
             details.Text = show ? "Скрыть подробности" : "Подробнее";
         }
 
-        protected override void OnShown(EventArgs e) { base.OnShown(e); baseHeight = ClientSize.Height; }
-
-        void AcceptButtonLike()
+        // Человек поставил Spotify и вернулся: продолжаем без перезапуска установщика
+        protected override void OnActivated(EventArgs e)
         {
-            KeyPreview = true;
-            KeyDown += delegate(object s, KeyEventArgs e)
-            {
-                if (e.KeyCode == Keys.Enter && !working) { if (finished) Close(); else Go(); }
-                if (e.KeyCode == Keys.Escape && !working) Close();
-            };
+            base.OnActivated(e);
+            if (stage == Stage.NoSpotify && Core.SpotifyInstalled()) Set(Stage.Ready, null);
         }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.DarkTitle(this); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.Chrome(this); }
+
+        // Рамки нет, но на панели задач окно сворачивается, как обычное, и отбрасывает тень
+        protected override CreateParams CreateParams
+        {
+            get { CreateParams p = base.CreateParams; p.Style |= 0x20000 | 0x80000; p.ClassStyle |= 0x20000; return p; }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x84 && m.Result == new IntPtr(1)) m.Result = new IntPtr(2);   // тащим за любое пустое место
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter && !close.Focused && !details.Focused) { e.Handled = true; Press(); }
+            if (e.KeyCode == Keys.Escape) Close();
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (back == null || back.Size != ClientSize) { if (back != null) back.Dispose(); back = Ui.Glow(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), K); }
+            e.Graphics.DrawImageUnscaled(back, 0, 0);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            float k = DeviceDpi / 96f;
-            // Вордмарк как в Spotify: Gabriola, градиент от светлого акцента к акценту
-            using (Font f = new Font("Gabriola", 46f * k, FontStyle.Bold, GraphicsUnit.Pixel))
+            Graphics g = e.Graphics; float k = K;
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            // Логотип контуром: ровный край при любом масштабе. Ставим по центру самих букв
+            using (FontFamily fam = Family("Gabriola", "Segoe UI"))
+            using (GraphicsPath p = new GraphicsPath())
+            using (Matrix m = new Matrix())
             {
-                SizeF sz = g.MeasureString("rafferty", f);
-                RectangleF r = new RectangleF(30 * k, 18 * k, sz.Width, sz.Height);
-                using (LinearGradientBrush b = new LinearGradientBrush(r, Palette.AccentLight, Palette.Accent, 0f))
-                    g.DrawString("rafferty", f, b, r.Location);
-                using (SolidBrush dot = new SolidBrush(Palette.Accent))
-                    g.FillEllipse(dot, r.Right - 4 * k, r.Top + sz.Height * 0.62f, 7 * k, 7 * k);
+                p.AddString("rafferty", fam, 0, 96 * k, PointF.Empty, StringFormat.GenericTypographic);
+                RectangleF b = p.GetBounds();
+                m.Translate(W * k / 2 - b.X - b.Width / 2, 112 * k - b.Y - b.Height / 2);
+                p.Transform(m);
+                using (SolidBrush w = new SolidBrush(Color.White)) g.FillPath(w, p);
             }
-            using (Font f = new Font("Segoe UI", 10f))
-                TextRenderer.DrawText(g, "Плагины, темы, тексты на весь экран и Sound Booster для Spotify", f, new Point((int)(36 * k), (int)(86 * k)), Palette.Sub);
-            using (Font f = new Font("Segoe UI Semibold", 9f))
-            {
-                string v = "версия " + pkgVersion;
-                Size vs = TextRenderer.MeasureText(v, f);
-                Rectangle pill = new Rectangle(ClientSize.Width - (int)(36 * k) - vs.Width - (int)(20 * k), (int)(34 * k), vs.Width + (int)(20 * k), (int)(26 * k));
-                using (GraphicsPath p = Ui.Round(pill, pill.Height / 2)) using (SolidBrush b = new SolidBrush(Palette.Panel)) g.FillPath(b, p);
-                TextRenderer.DrawText(g, v, f, pill, Palette.AccentLight, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            }
-            using (Pen p = new Pen(Palette.Line)) g.DrawLine(p, 36 * k, 118 * k, ClientSize.Width - 36 * k, 118 * k);
+            string v = uninstallMode || installed == null || installed == pkgVersion ? "Версия " + (uninstallMode && installed != null ? installed : pkgVersion) : installed + " обновится до " + pkgVersion;
+            using (Font f = Ui.Font(13.5f * k, false)) Ui.Center(g, v, f, Palette.Sub, new RectangleF(0, 168 * k, W * k, 24 * k));
+            if (status.Length > 0)
+                using (Font f = Ui.Font(15 * k, false)) Ui.Center(g, status, f, stage == Stage.Failed ? Palette.Err : Palette.Text, new RectangleF(40 * k, (stage == Stage.Working ? 236 : 218) * k, (W - 80) * k, (stage == Stage.Working ? 50 : 106) * k));
+        }
+        static FontFamily Family(params string[] names)
+        {
+            foreach (string n in names) try { return new FontFamily(n); } catch { }
+            return FontFamily.GenericSansSerif;
         }
 
         void Log(string line)
@@ -596,33 +667,21 @@ namespace Rafferty.Setup
         void Step(string text)
         {
             if (InvokeRequired) { BeginInvoke(new Action<string>(Step), text); return; }
-            status.ForeColor = Palette.Text;
-            status.Text = text;
             Log("> " + text);
+            if (stage == Stage.Working) Set(Stage.Working, text);
         }
 
         void Go()
         {
-            if (!uninstallMode && !Core.SpotifyInstalled())
-            {
-                status.ForeColor = Palette.Err;
-                status.Text = "Spotify не найден: сначала установите его с spotify.com/download.";
-                return;
-            }
-            working = true;
-            bar.Visible = true;
-            details.Visible = true;
-            main.Enabled = false; second.Enabled = false;
-            autostart.Enabled = false; restart.Enabled = false;
-            bar.Start();
-            bool auto = autostart.Checked, rs = restart.Checked;
+            Set(Stage.Working, "Начинаю…");
+            bool rs = restart.Checked;
             Thread t = new Thread(delegate()
             {
                 string error = null;
                 try
                 {
                     if (uninstallMode) Core.Uninstall(Step, Log);
-                    else Core.Install(auto, rs, Step, Log);
+                    else Core.Install(rs, Step, Log);
                 }
                 catch (Exception ex) { error = ex.Message; }
                 BeginInvoke(new Action(delegate { Done(error); }));
@@ -633,41 +692,21 @@ namespace Rafferty.Setup
 
         void Done(string error)
         {
-            working = false;
             if (error != null)
             {
-                bar.Finish(Palette.Err);
-                status.ForeColor = Palette.Err;
-                status.Text = "Ошибка: " + error;
                 Log("[x] " + error);
+                Set(Stage.Failed, error);
                 ShowLog(true);
-                main.Text = "Повторить"; main.Enabled = true; second.Enabled = true;
-                autostart.Enabled = true; restart.Enabled = true;
                 return;
             }
-            finished = true;
-            bar.Finish(Palette.Ok);
-            status.ForeColor = Palette.Ok;
-            if (uninstallMode)
-            {
-                status.Text = "Rafferty удалён. Spotify в исходном виде.";
-                deleteHome = true;
-            }
-            else
-            {
-                status.Text = restart.Checked
-                    ? "Готово! Rafferty " + pkgVersion + " установлен, Spotify перезапущен."
-                    : "Готово! Rafferty " + pkgVersion + " появится при следующем запуске Spotify.";
-                Log("Меню Rafferty: логотип rafferty рядом со стрелками или Ctrl+Shift+K.");
-                Log("Команда в терминале: rafferty-spotify status | update | uninstall");
-            }
-            main.Text = "Закрыть"; main.Enabled = true;
-            second.Visible = false;
+            ShowLog(false);
+            deleteHome = uninstallMode;
+            Set(Stage.Finished, uninstallMode ? "Rafferty удалён" : restart.Checked ? "Установлено\nНажмите на слово rafferty вверху Spotify" : "Установлено\nRafferty появится, когда вы снова откроете Spotify");
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (working) { e.Cancel = true; return; }
+            if (stage == Stage.Working) { e.Cancel = true; return; }
             base.OnFormClosing(e);
         }
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -704,7 +743,7 @@ namespace Rafferty.Setup
                 {
                     Action<string> sink = delegate(string line) { Console.WriteLine(line); };
                     if (uninstall) { Core.Uninstall(sink, sink); Core.DeleteHomeAfterExit(); }
-                    else Core.Install(true, false, sink, sink);
+                    else Core.Install(false, sink, sink);
                     return 0;
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }

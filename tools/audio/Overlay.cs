@@ -165,6 +165,30 @@ namespace RaffertyAudio
             if (m.Msg == EXITSIZEMOVE && Moved != null) Moved();
         }
 
+        // Рисунок, который Windows показывает прямо из памяти: без копии на каждый кадр
+        public sealed class Canvas : IDisposable
+        {
+            [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, int[] info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+            public readonly Bitmap B; internal readonly IntPtr Dc; readonly IntPtr dib, old;
+            public Canvas(int w, int h)
+            {
+                IntPtr bits;
+                Dc = CreateCompatibleDC(IntPtr.Zero);
+                dib = CreateDIBSection(Dc, new[] { 40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0, 0 }, 0, out bits, IntPtr.Zero, 0);
+                if (dib == IntPtr.Zero) { DeleteDC(Dc); throw new Exception("не хватило памяти под плашку"); }
+                old = SelectObject(Dc, dib);
+                B = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
+            }
+            public void Dispose() { B.Dispose(); SelectObject(Dc, old); DeleteObject(dib); DeleteDC(Dc); }
+        }
+
+        public void Draw(Canvas c, Point at, byte alpha)
+        {
+            var pos = new PT(at.X, at.Y); var size = new SZ(c.B.Width, c.B.Height); var zero = new PT(0, 0);
+            var blend = new BLEND { Op = 0, Flags = 0, Alpha = alpha, Format = 1 };
+            UpdateLayeredWindow(Handle, IntPtr.Zero, ref pos, ref size, c.Dc, ref zero, 0, ref blend, 2);
+        }
+
         public void Draw(Bitmap bmp, Point at, byte alpha)
         {
             IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = IntPtr.Zero, old = IntPtr.Zero;
@@ -554,6 +578,132 @@ namespace RaffertyAudio
         }
     }
 
+    // ---------- Живой звук для полосок ----------
+    // Слушает только Spotify и только пока плашка на экране и играет музыка. Ничего не записывает:
+    // в памяти лежат последние 43 мс, из них считается громкость пяти полос от баса до высоких.
+    static class Ears
+    {
+        const int Rate = 24000, N = 1024;
+        static readonly float[] Edge = { 40, 120, 320, 950, 3000, 9500 };
+        static readonly object Sync = new object();
+        static readonly float[] ring = new float[N]; static int head, lastData;
+        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static Thread thread; static volatile bool want, live;
+        static readonly float[] re = new float[N], im = new float[N], win = Window();
+        static readonly float[] top = { -60, -60, -60, -60, -60 }, low = { -80, -80, -80, -80, -80 };
+
+        // Слышим ли Spotify. На старых Windows 10 такого захвата нет: тогда полоски идут по данным страницы
+        public static bool Live { get { return live; } }
+
+        public static void Listen(bool on)
+        {
+            if (on == want) return;
+            want = on;
+            if (!on) return;
+            if (thread == null) { thread = new Thread(Loop) { IsBackground = true, Name = "ears" }; thread.Start(); }
+            wake.Set();
+        }
+
+        static void Loop()
+        {
+            string told = "";
+            while (true)
+            {
+                if (!want) { wake.WaitOne(); continue; }
+                try { Capture(); }
+                catch (Exception e) { if (e.Message != told) Program.Log("полоски: " + (told = e.Message)); }
+                live = false;
+                if (want) Thread.Sleep(3000);
+            }
+        }
+
+        static void Capture()
+        {
+            var root = Spotify.Root(); if (root == null) return;
+            IAudioClient cap = null; IntPtr fmt = Audio.FloatFormat(Rate); var ev = new AutoResetEvent(false);
+            try
+            {
+                cap = Audio.ProcessLoopback((uint)root.Id);
+                Audio.Check(cap.Initialize(0, Audio.STREAMFLAGS_LOOPBACK | Audio.STREAMFLAGS_EVENTCALLBACK | Audio.STREAMFLAGS_AUTOCONVERTPCM | Audio.STREAMFLAGS_SRC_DEFAULT_QUALITY, 1000000, 0, fmt, IntPtr.Zero), "формат");
+                Audio.Check(cap.SetEventHandle(ev.SafeWaitHandle.DangerousGetHandle()), "событие");
+                object o; Guid g = Audio.IID_IAudioCaptureClient; Audio.Check(cap.GetService(ref g, out o), "буфер");
+                var cc = (IAudioCaptureClient)o; var buf = new float[Rate / 5];
+                Audio.Check(cap.Start(), "старт");
+                live = true;
+                int idle = 0;
+                while (idle < 15 && !root.HasExited)          // после паузы держим захват ещё 3 с: песню могут сразу вернуть
+                {
+                    ev.WaitOne(200); if (want) idle = 0; else { idle++; Thread.Sleep(200); }
+                    // Усилитель убавляет Spotify в микшере в тысячу раз, возвращаем уровень
+                    float k = Program.Boosting ? 0.5f / Spotify.DuckLevel : 0.5f; uint next;
+                    while (cc.GetNextPacketSize(out next) >= 0 && next > 0)
+                    {
+                        IntPtr data; uint frames, flags; ulong a, b;
+                        Audio.Check(cc.GetBuffer(out data, out frames, out flags, out a, out b), "чтение");
+                        int n = (int)frames; if (buf.Length < n * 2) buf = new float[n * 2];
+                        if ((flags & Audio.BUFFERFLAGS_SILENT) != 0) Array.Clear(buf, 0, n * 2); else Marshal.Copy(data, buf, 0, n * 2);
+                        cc.ReleaseBuffer(frames);
+                        lock (Sync)
+                        {
+                            for (int i = 0; i < n; i++) { ring[head] = (buf[2 * i] + buf[2 * i + 1]) * k; head = (head + 1) % N; }
+                            lastData = Environment.TickCount;
+                        }
+                    }
+                }
+            }
+            finally { live = false; if (cap != null) { cap.Stop(); Marshal.ReleaseComObject(cap); } Marshal.FreeHGlobal(fmt); ev.Dispose(); }
+        }
+
+        static float[] Window() { var w = new float[N]; for (int i = 0; i < N; i++) w[i] = (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1))); return w; }
+
+        // Уровни полос 0..1. Каждая полоса меряется по своим недавним громким и тихим местам,
+        // поэтому двигается и в тихой песне, и в плотно сжатой
+        public static void Read(float[] to, float dt)
+        {
+            lock (Sync)
+            {
+                bool quiet = Environment.TickCount - lastData > 150;
+                for (int i = 0; i < N; i++) { re[i] = quiet ? 0 : ring[(head + i) % N] * win[i]; im[i] = 0; }
+            }
+            Fft(re, im);
+            for (int b = 0; b < 5; b++)
+            {
+                int from = (int)Math.Round(Edge[b] * N / Rate), till = (int)Math.Round(Edge[b + 1] * N / Rate); double s = 1e-12;
+                for (int i = from; i < till; i++) s += re[i] * re[i] + im[i] * im[i];
+                float db = (float)(10 * Math.Log10(s / (N * 32.0)));
+                if (db < -70) { to[b] = 0; continue; }
+                top[b] = db > top[b] ? db : top[b] - 2.5f * dt;
+                low[b] = db < low[b] ? low[b] + (db - low[b]) * Math.Min(1, dt * 12) : low[b] + 5f * dt;
+                low[b] = Math.Max(top[b] - 26, Math.Min(top[b] - 9, low[b]));
+                float v = Math.Max(0, Math.Min(1, (db - low[b]) / (top[b] - low[b])));
+                to[b] = v * (0.45f + 0.55f * v);
+            }
+        }
+
+        static void Fft(float[] x, float[] y)
+        {
+            for (int i = 1, j = 0; i < N; i++)
+            {
+                int bit = N >> 1; for (; (j & bit) != 0; bit >>= 1) j ^= bit; j ^= bit;
+                if (i < j) { float t = x[i]; x[i] = x[j]; x[j] = t; t = y[i]; y[i] = y[j]; y[j] = t; }
+            }
+            for (int len = 2; len <= N; len <<= 1)
+            {
+                double ang = -2 * Math.PI / len; float wr = (float)Math.Cos(ang), wi = (float)Math.Sin(ang);
+                for (int i = 0; i < N; i += len)
+                {
+                    float cr = 1, ci = 0;
+                    for (int k = 0; k < len / 2; k++)
+                    {
+                        int p = i + k, q = p + len / 2; float ur = x[p], ui = y[p], vr = x[q] * cr - y[q] * ci, vi = x[q] * ci + y[q] * cr;
+                        x[p] = ur + vr; y[p] = ui + vi; x[q] = ur - vr; y[q] = ui - vi;
+                        float nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+                    }
+                }
+            }
+        }
+    }
+
     // ---------- Плашка с песней ----------
     // Свой плагин и своё окно. Пока мышь над плашкой, вместо полосок звука видны три кнопки.
     // Тень вокруг щелчков не ловит: над ней окно на время пропускает мышь насквозь.
@@ -566,12 +716,18 @@ namespace RaffertyAudio
 
         static volatile bool on;
         static bool buttons = true, hidePaused, hideInSpotify; static string at = "center";
-        static Layer win; static System.Windows.Forms.Timer timer, watch;
-        static Bitmap plate, text, textHover, frame, cover; static byte[] levels = new byte[0];
+        static Layer win; static System.Windows.Forms.Timer watch;
+        // Кадры идут в такт экрану: DwmFlush отпускает поток, когда Windows показала очередной кадр
+        [DllImport("dwmapi.dll")] static extern int DwmFlush();
+        static readonly ManualResetEvent run = new ManualResetEvent(false); static Thread pump; static int waiting;
+        static readonly float[] now5 = new float[5], bar5 = new float[5];
+        static readonly int[] Order = { 2, 1, 0, 3, 4 };   // бас посередине
+        static Bitmap plate, text, textHover, frame, cover; static Layer.Canvas canvas; static bool calm;   // calm: кадр уже собран без кнопок, меняются только полоски
+        static byte[] levels = new byte[0];
         static string title = "", artist = "", key = "";
         static int basePos, baseTick; static bool playing; static double rate = 1;
         static Func<Point> Mouse = delegate { return Control.MousePosition; };
-        static float alpha, hover, press; static bool want, over; static int tick, btn = -1; static Point where;
+        static float alpha, hover, press; static bool want, over; static int btn = -1; static Point where;
 
         public static bool On { get { return on; } }
         public static bool Shown { get { return alpha > 0; } }
@@ -638,21 +794,36 @@ namespace RaffertyAudio
                 win = new Layer(); win.Show();
                 win.Hit = Wake;
                 win.MouseDown += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Click(); };
-                timer = new System.Windows.Forms.Timer(); timer.Tick += delegate { Frame(); };
+                pump = new Thread(Pump) { IsBackground = true, Name = "pill" }; pump.Start();
             }
             var area = Screen.PrimaryScreen.Bounds;
             string k = title + "\n" + artist + "\n" + area;
             if (want && k != key)
             {
                 key = k; float s = area.Height / 1080f;
-                foreach (var b in new[] { plate, text, textHover, frame }) if (b != null) b.Dispose();
+                foreach (var b in new[] { plate, text, textHover }) if (b != null) b.Dispose();
+                if (canvas != null) canvas.Dispose();
                 plate = Plate(cover, s); text = Text(title, artist, PW - 72 - 68, s); textHover = Text(title, artist, PW - 72 - 128, s);
-                frame = new Bitmap(plate.Width, plate.Height, PixelFormat.Format32bppPArgb);
+                canvas = new Layer.Canvas(plate.Width, plate.Height); frame = canvas.B; calm = false;
             }
             Wake();
         }
 
-        static void Wake() { if (timer != null && !timer.Enabled && frame != null) { tick = Environment.TickCount; timer.Interval = 15; timer.Start(); } }
+        static void Wake() { if (pump != null && frame != null && !run.WaitOne(0)) { clock.Restart(); run.Set(); } }
+
+        static readonly Stopwatch clock = new Stopwatch(), pace = Stopwatch.StartNew();
+        static void Pump()
+        {
+            while (true)
+            {
+                run.WaitOne();
+                bool ok = false; try { ok = DwmFlush() >= 0; } catch { }
+                if (!ok) Thread.Sleep(15);
+                if (pace.Elapsed.TotalMilliseconds < 11) continue;      // на экранах 120 Гц и выше хватает каждого второго кадра
+                pace.Restart();
+                if (Interlocked.Exchange(ref waiting, 1) == 0) Stage.Do(delegate { waiting = 0; if (run.WaitOne(0)) Frame(); });
+            }
+        }
 
         static bool Inside(float x, float y)   // координаты от угла самой плашки
         {
@@ -677,7 +848,7 @@ namespace RaffertyAudio
 
         static void Frame()
         {
-            int now = Environment.TickCount; float dt = Math.Min(100, now - tick); tick = now;
+            float dt = Math.Min(100, (float)clock.Elapsed.TotalMilliseconds); clock.Restart();
             var area = Screen.PrimaryScreen.Bounds; float k = area.Height / 1080f;
             alpha = To(alpha, want ? 1 : 0, dt / 260f);
             float e = 1 - (1 - alpha) * (1 - alpha);
@@ -693,37 +864,58 @@ namespace RaffertyAudio
             var cur = btn >= 0 ? Cursors.Hand : Cursors.Default; if (win.Cursor != cur) win.Cursor = cur;
             hover = To(hover, over ? 1 : 0, dt / 160f); press = To(press, 0, dt / 220f);
 
-            Compose(k, playing ? Pos() : -1);
-            win.Draw(frame, where, (byte)(255 * e));
+            bool rest = Levels(dt / 1000f);
+            Compose(k);
+            win.Draw(canvas, where, (byte)(255 * e));
 
-            // Полоскам хватает двадцати кадров, а стоящей плашке не нужен ни один
+            // Стоящей плашке не нужен ни один кадр
             bool moves = (alpha > 0 && alpha < 1) || (hover > 0 && hover < 1) || press > 0;
-            if (alpha <= 0 || (!moves && !near && !playing)) timer.Stop(); else timer.Interval = moves ? 15 : near ? 30 : 50;
+            if (alpha <= 0 || (!moves && !near && !playing && rest)) { run.Reset(); Ears.Listen(false); }
         }
 
-        static void Compose(float k, int pos)
+        static void Compose(float k)
         {
             using (var g = Graphics.FromImage(frame))
             {
+                if (calm && hover <= 0) g.SetClip(new Rectangle((int)((PM + PW - 60) * k), (int)((PM + 14) * k), (int)(44 * k), (int)(40 * k)));
+                calm = hover <= 0;
                 g.CompositingMode = CompositingMode.SourceCopy; g.DrawImageUnscaled(plate, 0, 0);
                 g.CompositingMode = CompositingMode.SourceOver; g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 float h = hover * hover * (3 - 2 * hover);
                 if (h <= 0) g.DrawImageUnscaled(text, 0, 0); else if (h >= 1) g.DrawImageUnscaled(textHover, 0, 0);
                 else { Ink.Blit(g, text, 1 - h, 0, 0); Ink.Blit(g, textHover, h, 0, 0); }
-                if (h < 1) Bars(g, k, pos, 1 - h);
+                if (h < 1) Bars(g, k, 1 - h);
                 if (h > 0) Buttons(g, k, h);
+                g.Flush(FlushIntention.Sync);
             }
         }
 
-        static void Bars(Graphics g, float k, int pos, float a)
+        // Куда полоскам прийти и плавный ход туда: вверх быстро, вниз мягче. true — все улеглись
+        static bool Levels(float dt)
         {
-            float f = pos / 1000f * LevelRate; int i = Math.Max(0, (int)f), n = levels.Length / 5; float t = f - i;
+            Ears.Listen(want && playing);
+            if (playing && Ears.Live) Ears.Read(now5, dt);
+            else
+            {
+                float f = Pos() / 1000f * LevelRate; int i = Math.Max(0, (int)f), n = levels.Length / 5; float t = f - i;
+                for (int b = 0; b < 5; b++) now5[b] = !playing || i + 1 >= n ? 0 : (levels[i * 5 + b] * (1 - t) + levels[(i + 1) * 5 + b] * t) / 9f;
+            }
+            bool rest = true;
+            for (int b = 0; b < 5; b++)
+            {
+                float d = now5[b] - bar5[b]; bar5[b] += d * (1 - (float)Math.Exp(-dt / (d > 0 ? 0.028f : 0.11f)));
+                if (bar5[b] > 0.004f) rest = false; else if (now5[b] <= 0) bar5[b] = 0;
+            }
+            return rest;
+        }
+
+        static void Bars(Graphics g, float k, float a)
+        {
             using (var br = new SolidBrush(Color.FromArgb((int)(236 * a), 242, 245, 250)))
                 for (int b = 0; b < 5; b++)
                 {
-                    float v = pos < 0 || n == 0 || i + 1 >= n ? 0.12f : (levels[i * 5 + b] * (1 - t) + levels[(i + 1) * 5 + b] * t) / 9f;
-                    float h = (5 + 23 * v) * k, x = (PM + PW - 56 + b * 7f) * k;
-                    using (var r = Ink.Round(new RectangleF(x, (PM + PH / 2) * k - h / 2, 3.4f * k, h), 1.7f * k)) g.FillPath(br, r);
+                    float h = (4.5f + 29.5f * bar5[Order[b]]) * k, x = (PM + PW - 57 + b * 7.4f) * k;
+                    using (var r = Ink.Round(new RectangleF(x, (PM + PH / 2) * k - h / 2, 3.8f * k, h), 1.9f * k)) g.FillPath(br, r);
                 }
         }
 
