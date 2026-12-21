@@ -71,6 +71,8 @@ if (process.argv.includes("--release")) {
   cpSync(dist, join(stage, "dist"), { recursive: true });
   cpSync(audio, join(stage, "bin", "rafferty-audio.exe"));
   cpSync(join(root, "tools", "rafferty.ps1"), join(stage, "rafferty.ps1"));
+  cpSync(join(root, "LICENSE.md"), join(stage, "LICENSE.md"));
+  cpSync(join(root, "vendor", "bergamot", "LICENSE"), join(stage, "LICENSE-bergamot.txt"));
   const zip = join(rel, "rafferty.zip");
   // ZipFile.CreateFromDirectory пишет пути через «/», как ждут Expand-Archive и установщик
   execFileSync("powershell.exe", ["-NoProfile", "-Command",

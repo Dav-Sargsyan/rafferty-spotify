@@ -179,6 +179,15 @@ Rafferty не просит пароль и не выдаёт бесплатны�
 
 [Как написать свой плагин и собрать Rafferty](docs/development.md).
 
+## Лицензия
+
+© 2026 Dav-Sargsyan. [PolyForm Strict 1.0.0](LICENSE.md), только для некоммерческого использования.
+
+- **Можно** бесплатно пользоваться Rafferty, смотреть код, писать для него свои плагины и делиться ими.
+- **Нельзя** выкладывать копии Rafferty, выпускать свои версии на его основе и продавать его. Делитесь ссылкой на эту страницу.
+
+Здесь только краткий пересказ, действует текст лицензии. У сторонних частей лицензии свои:
+
 Перевод текстов: [Firefox Translations](https://github.com/mozilla/translations) и [Bergamot](https://github.com/browsermt/bergamot-translator), лицензия MPL 2.0.
 
 Замеры наушников: [AutoEq](https://github.com/jaakkopasanen/AutoEq), Jaakko Pasanen, лицензия MIT.
