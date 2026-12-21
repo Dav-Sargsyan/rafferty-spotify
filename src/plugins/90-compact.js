@@ -23,7 +23,7 @@ plugins.define({
     let root = null, els = {}, unsubs = [];
 
     ctx.css(`
-html.raf-compact-on body > *:not(.raf-compact):not(#raf-toasts):not(.raf-lyrics):not(#raf-hub):not(.raf-popover):not(.raf-wv-modal):not(script):not(style) { content-visibility: hidden; visibility: hidden; }
+html.raf-compact-on body > *:not(.raf-compact):not(#raf-toasts):not(.raf-lyrics):not(#raf-hub):not(.raf-popover):not(.raf-wv-modal):not(#raf-wincorner):not(script):not(style) { content-visibility: hidden; visibility: hidden; }
 .raf-compact { position: fixed; inset: 0; z-index: 7900; display: grid; place-items: center; overflow: hidden; color: #fff; font-family: var(--raf-font);
   background: color-mix(in srgb, var(--cm-avg, #1a1726) 55%, #050507); opacity: 0; transition: opacity .25s, background-color .8s; }
 .raf-compact.raf-in { opacity: 1; }

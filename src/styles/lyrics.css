@@ -327,3 +327,18 @@
 .raf-ed-pcover.is-right + .raf-ed-ptext { left: 12px; right: 66px; }
 .raf-ed-ptext i { font-style: normal; white-space: nowrap; }
 @media (max-height: 720px) { .raf-lyrics.editing .raf-ly-body { zoom: 0.6; inset: 106px 0 calc(var(--ed-h) / 0.6) 0; } }
+
+/* Вертикальная громкость у левого края: ждёт наведения. Там, где сбоку есть обложка с обычным ползунком, не нужна */
+.raf-ly-upzone { position: absolute; z-index: 4; left: 0; top: 50%; width: 104px; height: min(440px, 62vh); transform: translateY(-50%); display: none; align-items: center; padding-left: 22px; box-sizing: border-box; }
+.raf-lyrics.no-info:not(.no-volume, .editing) .raf-ly-upzone { display: flex; }
+.raf-ly-upbox { --ink-v: 255, 255, 255; display: flex; flex-direction: column; align-items: center; gap: 14px; width: 48px; height: min(300px, 44vh); padding: 16px 0 10px; border-radius: 24px; background: rgba(28, 26, 32, 0.82); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 50px rgba(0, 0, 0, 0.35); color: rgb(var(--ink-v)); opacity: 0; transform: translateX(-14px); transition: opacity 0.22s, transform 0.32s var(--raf-ease); }
+.raf-ly-upzone:is(:hover, :active, :has(:focus-visible)) .raf-ly-upbox { opacity: 1; transform: none; }
+.raf-lyrics.is-idle .raf-ly-upzone:not(:active) .raf-ly-upbox { opacity: 0; }
+.raf-ly-uppct { flex: none; font: 600 13px/1 var(--raf-font); font-variant-numeric: tabular-nums; color: rgba(var(--ink-v), 0.85); }
+.raf-ly-upvol { -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl; flex: 1; min-height: 0; width: 48px; margin: 0; background: none; cursor: pointer; outline-offset: -8px; }
+.raf-ly-upvol::-webkit-slider-runnable-track { width: 6px; margin: 0 auto; border-radius: 6px; background: linear-gradient(to top, rgb(var(--ink-v)) var(--v, 50%), rgba(var(--ink-v), 0.22) var(--v, 50%)); }
+.raf-ly-upvol::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-left: -5px; border-radius: 50%; background: rgb(var(--ink-v)); }
+.raf-ly-upbox .raf-ly-volicon { width: 36px; height: 36px; color: rgba(var(--ink-v), 0.85); }
+.raf-lyrics.is-light .raf-ly-upbox { --ink-v: 43, 38, 34; background: rgba(250, 247, 242, 0.9); box-shadow: inset 0 0 0 1px rgba(43, 38, 34, 0.1), 0 18px 50px rgba(60, 48, 34, 0.18); }
+.raf-lyrics.is-light .raf-ly-upbox :is(.raf-ly-volicon, .raf-ly-uppct) { color: rgba(43, 38, 34, 0.85); }
+@media (max-width: 900px) { .raf-lyrics:not(.no-volume, .editing) .raf-ly-upzone { display: flex; } }

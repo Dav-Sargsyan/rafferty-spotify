@@ -213,13 +213,26 @@ plugins.define({
       els.vol = h("input", { type: "range", class: "raf-ly-volrange", min: "0", max: "100", step: "1", value: "50", "aria-label": "Громкость" });
       els.volPct = h("span", { class: "raf-ly-volpct" }, "");
       const pb = R.svc("PlaybackAPI");
-      const paintVol = (v) => { els.vol.value = String(Math.round(v * 100)); els.vol.style.setProperty("--v", v * 100 + "%"); els.volPct.textContent = Math.round(v * 100) + "%"; };
-      els.syncVol = async () => { try { const v = Number(await pb.getVolume()); if (Number.isFinite(v)) paintVol(v); } catch {} };
-      els.vol.addEventListener("input", () => { const v = Number(els.vol.value) / 100; paintVol(v); pb && pb.setVolume(v); });
-      els.vol.addEventListener("wheel", (e) => { e.preventDefault(); const v = clamp((Number(els.vol.value) + (e.deltaY < 0 ? 5 : -5)) / 100, 0, 1); paintVol(v); pb && pb.setVolume(v); }, { passive: false });
-      els.volRow = h("div", { class: "raf-ly-vol" },
-        h("button", { class: "raf-ly-volicon", "aria-label": "Без звука", onClick: () => { const v = Number(els.vol.value) > 0 ? 0 : (els.lastVol || 0.5); if (v === 0) els.lastVol = Number(els.vol.value) / 100; paintVol(v); pb && pb.setVolume(v); } }, icon("volume", 18)),
-        els.vol, els.volPct);
+      // Второй ползунок стоит вертикально у левого края и появляется при наведении: он для видов без обложки сбоку
+      els.volUp = h("input", { type: "range", class: "raf-ly-upvol", min: "0", max: "100", step: "1", value: "50", "aria-label": "Громкость", "aria-orientation": "vertical" });
+      els.upPct = h("span", { class: "raf-ly-uppct" }, "");
+      const now = () => Number(els.vol.value) / 100;
+      const paintVol = (v) => {
+        const n = Math.round(v * 100);
+        for (const x of [els.vol, els.volUp]) { x.value = String(n); x.style.setProperty("--v", n + "%"); }
+        els.volPct.textContent = els.upPct.textContent = n + "%";
+        if (els.upIcon) els.upIcon.replaceChildren(icon(n ? "volume" : "mute", 20));
+      };
+      const putVol = (v) => { paintVol(v); pb && pb.setVolume(v); };
+      const mute = () => { const v = now() > 0 ? 0 : els.lastVol || 0.5; if (v === 0) els.lastVol = now(); putVol(v); };
+      const wheel = (e) => { e.preventDefault(); e.stopPropagation(); putVol(clamp(Math.round((now() + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100, 0, 1)); };
+      els.syncVol = async () => { try { const v = Number(await pb.getVolume()); if (Number.isFinite(v) && els.vol) paintVol(v); } catch {} };
+      for (const x of [els.vol, els.volUp]) x.addEventListener("input", () => putVol(Number(x.value) / 100));
+      els.vol.addEventListener("wheel", wheel, { passive: false });
+      els.volRow = h("div", { class: "raf-ly-vol" }, h("button", { class: "raf-ly-volicon", "aria-label": "Без звука", onClick: mute }, icon("volume", 18)), els.vol, els.volPct);
+      els.volSide = h("div", { class: "raf-ly-upzone" }, h("div", { class: "raf-ly-upbox" }, els.upPct, els.volUp, (els.upIcon = h("button", { class: "raf-ly-volicon", "aria-label": "Без звука", title: "Без звука", onClick: mute }, icon("volume", 20)))));
+      els.volSide.addEventListener("wheel", wheel, { passive: false });
+      els.volSide.addEventListener("mouseenter", els.syncVol);
       els.volRow.addEventListener("mouseenter", els.syncVol);
       els.scroller = h("main", { class: "raf-ly-scroller" }, h("div", { class: "raf-ly-tilt" }, els.lines));
       els.status = h("div", { class: "raf-ly-status" });
@@ -260,7 +273,7 @@ plugins.define({
           els.scroller,
           els.status,
           stage.el),
-        stage.strip);
+        stage.strip, els.volSide);
       root.addEventListener("pointermove", stage.wake, { passive: true });
 
       els.scroller.addEventListener("wheel", (e) => {
@@ -575,12 +588,39 @@ plugins.define({
     ctx.onStop(() => { delete lyrics.previews; });
     const lay = (cls) => h("span", { class: "raf-ed-lay " + cls }, h("b"), h("i"), h("i"), h("i"));
 
+    // Поделиться видом: код со всеми настройками вида. Своё фото в код не входит, вместо него пойдёт обложка
+    const SHARE = "RAFVIEW:", SHARE_KEYS = [...LOOK_KEYS, "bgColor"];
+    const shareCode = () => {
+      const o = {};
+      for (const k of SHARE_KEYS) { const v = ctx.get(k), d = DEFS.get(k).default, x = (k === "back" || k === "background") && v === "image" ? "cover" : v; if (x !== d) o[k] = x; }
+      return SHARE + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+    const readCode = (text) => {
+      const m = /RAFVIEW:([\w-]{2,4000})/.exec(text || "");
+      if (!m) throw new Error("это не код вида");
+      let o;
+      try { o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))); } catch { throw new Error("код повреждён, скопируйте его целиком"); }
+      if (!o || typeof o !== "object") throw new Error("код повреждён, скопируйте его целиком");
+      // Код пришёл от другого человека: берём только знакомые настройки с допустимыми значениями
+      const good = (d, v) => (d.type === "toggle" ? typeof v === "boolean" : d.type === "slider" ? Number.isFinite(v) && v >= d.min && v <= d.max : d.type === "select" ? d.options.some((x) => x.value === v) : /^#[0-9a-f]{6}$/i.test(v));
+      return Object.fromEntries(SHARE_KEYS.map((k) => { const d = DEFS.get(k); return [k, Object.prototype.hasOwnProperty.call(o, k) && good(d, o[k]) && o[k] !== "image" ? o[k] : d.default]; }));
+    };
+    const shareTools = () => {
+      const inp = h("input", { class: "raf-ed-code", type: "text", placeholder: "Вставьте код вида", "aria-label": "Код вида", spellcheck: "false" });
+      const use = () => { try { const v = readCode(inp.value); setMany(v); ctx.set("bgKeep", false); paintDock(); R.toast("Вид применён"); } catch (e) { R.toast("Не получилось: " + e.message, { kind: "err" }); } };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") use(); });
+      return group("Поделиться видом", ui.button("Скопировать код", async () => {
+        const code = shareCode();
+        try { await navigator.clipboard.writeText(code); R.toast("Код вида скопирован, отправьте его другу"); } catch { inp.value = code; inp.select(); R.toast("Скопируйте код из поля"); }
+      }), h("div", { class: "raf-row" }, inp, ui.button("Применить", use)));
+    };
+
     const DOCK = {
       presets: () => [["Сцены", SCENES], ["Обычные", PRESETS]].map(([cap, list]) => group(cap, h("div", { class: "raf-ed-presets" }, list.map(([name, own]) => {
         const v = keepBg(own);
         const on = LOOK_KEYS.every((k) => ctx.get(k) === v[k]);
         return h("button", { class: "raf-ed-preset" + (on ? " is-active" : ""), "aria-pressed": String(on), onClick: () => { setMany(v); paintDock(); } }, preview(v), h("span", { class: "raf-ed-lbl" }, name));
-      })))),
+      })))).concat(shareTools()),
       text: () => [
         group("Шрифт", tiles("font", DEFS.get("font").options.map((o) => [o.value, o.label.replace(/ \(.*/, ""), h("span", { class: "raf-ed-aa", style: { fontFamily: o.value ? `"${o.value}"` : "" } }, "Аа")]))),
         group("Толщина", tiles("weight", DEFS.get("weight").options.map((o) => [o.value, o.label, h("span", { class: "raf-ed-aa", style: { fontWeight: o.value } }, "А")]))),
@@ -600,12 +640,12 @@ plugins.define({
         stage.on() ? group("Главное слово", flips(flip("keyWord", "Выделять цветом"))) : null,
         stage.on() && ctx.get("lay") !== "flow" ? null : h("div", { class: "raf-ed-col" }, range("dim", "Насколько видны остальные строки"), stage.on() ? null : flips(flip("blurFar", "Размывать дальние строки"))),
       ],
-      cover: () => stage.on() ? [group("Карточка песни", words("card")), group("Когда видна", h("div", { class: "raf-ed-note is-wide" }, "Раскрывается сама: в начале песни, в длинных проигрышах и на паузе, а пока поют, сворачивается наверх. Кнопки появляются, когда двигаете мышь. Колесо над карточкой меняет громкость."))] : [
+      cover: () => stage.on() ? [group("Карточка песни", words("card")), group("Когда видна", h("div", { class: "raf-ed-note is-wide" }, "Раскрывается сама: в начале песни, в длинных проигрышах и на паузе, а пока поют, сворачивается наверх. Кнопки появляются, когда двигаете мышь. Колесо над карточкой меняет громкость.")), group("Громкость", flips(flip("volume", "Ползунок у левого края")))] : [
         group("Обложка на экране", tiles("showInfo", [[true, "Показать", lay("is-left has-cover")], [false, "Убрать", lay("is-left")]])),
         ctx.get("showInfo") ? group("С какой стороны", tiles("side", [["left", "Слева", lay("has-cover is-left")], ["right", "Справа", lay("has-cover is-left is-flip")]])) : null,
         ctx.get("showInfo") ? h("div", { class: "raf-ed-col" }, range("coverSize", "Размер обложки"), h("div", { class: "raf-ed-note" }, "Или потяните обложку за уголок прямо на экране")) : null,
         ctx.get("showInfo") ? group("Полоса трека", tiles("progress", [["bar", "Полоса", h("span", { class: "raf-ed-pb" })], ["wave", "Волна", h("span", { class: "raf-ed-pw" }, [5, 12, 20, 14, 24, 16, 9, 18, 11, 6].map((n) => h("i", { style: { height: n + "px" } })))], ["none", "Убрать", h("span", { class: "raf-ed-dash" }, "нет")]])) : null,
-        ctx.get("showInfo") ? group("Громкость", flips(flip("volume", "Показывать ползунок"))) : null,
+        group("Громкость", flips(flip("volume", ctx.get("showInfo") ? "Показывать ползунок" : "Ползунок у левого края"))),
       ],
       bg: () => [
         group("Фон", bgTiles()),
@@ -710,7 +750,7 @@ plugins.define({
     const wireEditing = () => {
       const what = (e) => (e.target.closest(".raf-ly-scroller") ? "text" : e.target.closest(".raf-ly-info, .raf-lp") ? "cover" : e.target.closest(".raf-ly-body, .raf-ly-bg") ? "bg" : null);
       root.addEventListener("click", (e) => {
-        if (!ed.on || e.target.closest(".raf-ly-ctl, .raf-lp-b, .raf-ly-vol, .raf-ed, .raf-ly-top, .raf-ly-grip")) return;
+        if (!ed.on || e.target.closest(".raf-ly-ctl, .raf-lp-b, .raf-ly-vol, .raf-ly-upzone, .raf-ed, .raf-ly-top, .raf-ly-grip")) return;
         const w = what(e);
         if (!w) return;
         e.preventDefault(); e.stopPropagation();
@@ -938,6 +978,8 @@ plugins.define({
       document.body.append(root);
       requestAnimationFrame(() => root && root.classList.add("raf-in"));
       unsubs.push(player.on("update", onUpdate), player.on("songchange", onSong));
+      // Громкость поменяли колесом, клавишей или в самом Spotify
+      try { const ev = R.svc("PlaybackAPI").getEvents(), f = () => root && els.syncVol(); ev.addListener("volume", f); unsubs.push(() => ev.removeListener("volume", f)); } catch {}
       let sizeT = 0;
       const onResize = () => {
         clearTimeout(els.picT); els.picT = setTimeout(() => { if (root && bgKind() === "image") paintPic(); }, 200); applyScroll(false); drawWave(); stage.size(); if (stage.on() && ctx.get("lay") === "big") { clearTimeout(sizeT); sizeT = setTimeout(() => restage(false), 150); } };

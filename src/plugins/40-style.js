@@ -12,6 +12,7 @@ plugins.define({
     { key: "ambient", type: "toggle", label: "Свечение акцента на фоне", default: true },
     { key: "radius", type: "slider", label: "Скругление обложек", min: 0, max: 16, step: 2, default: 8, format: (v) => v + " px" },
     { key: "glow", type: "toggle", label: "Подсветка Play и прогресса", default: true },
+    { key: "winbtn", type: "toggle", label: "Без тёмного прямоугольника под кнопками окна", default: true, hint: "Spotify затемняет угол, где «свернуть» и «закрыть»" },
   ],
 
   early(ctx) {
@@ -28,5 +29,27 @@ plugins.define({
       document.documentElement.style.removeProperty("--raf-cover-radius");
     });
     document.documentElement.classList.add("raf-style-on");
+
+    // Кнопки окна рисует не страница, а сама программа, и накрывает угол чёрным на 53%. Убрать его нельзя,
+    // поэтому осветляем страницу под ним ровно во столько же раз: 1 / (1 − 0,535)
+    const corner = h("div", { id: "raf-wincorner", "aria-hidden": "true" });
+    const place = () => { if (ctx.get("winbtn") && document.body) { if (!corner.isConnected) document.body.append(corner); } else corner.remove(); };
+    if (document.body) place(); else document.addEventListener("DOMContentLoaded", place, { once: true });
+    ctx.onSetting("winbtn", place);
+    ctx.onStop(() => corner.remove());
+    // Когда Spotify сам прячет кнопки (видео на весь экран), затемнения тоже нет
+    this.hookCorner = () => {
+      for (const name of ["UpdateAPI", "ControlMessageAPI"]) {
+        let api = null;
+        try { api = R.svc(name); } catch {}
+        if (!api || typeof api.setWindowButtonsVisibility !== "function") continue;
+        const orig = api.setWindowButtonsVisibility;
+        api.setWindowButtonsVisibility = function (on) { corner.hidden = on === false; return orig.apply(this, arguments); };
+        ctx.onStop(() => { delete api.setWindowButtonsVisibility; if (api.setWindowButtonsVisibility !== orig) api.setWindowButtonsVisibility = orig; });
+        return;
+      }
+    };
   },
+
+  start() { this.hookCorner(); },
 });

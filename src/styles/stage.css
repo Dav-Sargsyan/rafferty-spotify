@@ -346,3 +346,5 @@
 .raf-ed-bg.is-paper { background: #ebe6dd; }
 .raf-ed-color { width: 108px; height: 48px; padding: 4px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.1); cursor: pointer; }
 .raf-ed-color::-webkit-color-swatch-wrapper { padding: 0; } .raf-ed-color::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.raf-ed-code { width: 230px; height: 38px; padding: 0 14px; border: 0; border-radius: 8px; box-sizing: border-box; background: rgba(255, 255, 255, 0.1); color: #fff; font: 500 14px var(--raf-font); outline-offset: 2px; }
+.raf-ed-code::placeholder { color: var(--ed-sub); }

@@ -293,3 +293,7 @@ html:not([data-raf-playing]) .raf-wv-art::after { animation-play-state: paused; 
 @keyframes raf-wv-spin { to { transform: rotate(1turn); } }
 .raf-wv-tile.is-fresh .raf-wv-art { background: radial-gradient(circle at 78% 18%, rgba(255,255,255,.3), transparent 42%), linear-gradient(150deg, #0d0b18, #3b1d6e 45%, var(--raf-accent, #a78bfa)); }
 .raf-wv-tile:focus-visible { outline: 2px solid var(--raf-accent, #a78bfa); outline-offset: -2px; }
+
+/* Угол под кнопками окна: гасим затемнение Spotify (src/plugins/40-style.js) */
+#raf-wincorner { position: fixed; z-index: 2147483000; top: 0; right: 0; width: calc(135px / (var(--zoom-level, 100) / 100)); height: calc(64px / (var(--zoom-level, 100) / 100)); pointer-events: none; -webkit-backdrop-filter: brightness(2.15) !important; backdrop-filter: brightness(2.15) !important; }
+#raf-wincorner[hidden], html:is(:fullscreen, :has(:fullscreen)) #raf-wincorner { display: none; }

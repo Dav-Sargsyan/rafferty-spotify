@@ -1125,7 +1125,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "11";
+        public const string Version = "12";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1585,6 +1585,7 @@ namespace RaffertyAudio
                     else if (path == "/overlay/move") Stage.Move(query.Contains("on=1"));
                     else if (path == "/overlay/reset") Stage.ResetPos();
                     else if (path == "/overlay/song") { string v; Args(query).TryGetValue("title", out v); Stage.SetSong(v ?? "", body); }
+                    else if (path == "/overlay/pill") Stage.SetPill(body);
                     else if (path == "/overlay/sync")
                     {
                         var a = Args(query); string v; int pos = 0; double rate = 1;

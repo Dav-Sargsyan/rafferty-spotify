@@ -147,6 +147,13 @@ const runWithSong = (el, from) => {
   !s || s.isPaused || !d ? a.pause() : a.play();
 };
 
+// Громкость пяти полосок по ходу песни, 0..1, шесть раз в секунду. Берём из анализа Spotify
+const songLevels = (a, max = 6000) => {
+  const N = Math.min(max, Math.ceil(a.dur * 6)), val = [0, 1, 2, 3, 4].map(() => new Float32Array(N));
+  for (const s of a.segs) for (let i = Math.floor((s.t / a.dur) * N), z = Math.ceil(((s.t + s.d) / a.dur) * N); i < z && i < N; i++) for (let k = 0; k < 5; k++) val[k][i] = s.l * (0.35 + 0.65 * s.p[k]);
+  return val.map((v) => { const top = [...v].sort((x, y) => x - y)[Math.floor(N * 0.95)] || 1; return v.map((x) => Math.min(1, x / top)); });
+};
+
 // api: { root(), data(), pos(), editing(), browsing(), loading(), scroller() }
 const lyricStage = (ctx, api) => {
   const on = () => ctx.get("scene") === "stage", is = (k, ...v) => v.includes(ctx.get(k));
@@ -270,12 +277,8 @@ const lyricStage = (ctx, api) => {
     box.classList.add("is-loose");
     const a = await getAnalysis(item).catch(() => null);
     if (!a || !api.root() || !on() || e.bars !== box || !player.item() || player.item().uri !== item.uri) return;
-    const N = Math.min(1600, Math.ceil(a.dur * 6)), val = [0, 1, 2, 3, 4].map(() => new Float32Array(N));
-    for (const s of a.segs) for (let i = Math.floor((s.t / a.dur) * N), z = Math.ceil(((s.t + s.d) / a.dur) * N); i < z && i < N; i++) for (let k = 0; k < 5; k++) val[k][i] = s.l * (0.35 + 0.65 * s.p[k]);
-    bars = [...box.children].map((b, k) => {
-      const top = [...val[k]].sort((x, y) => x - y)[Math.floor(N * 0.95)] || 1;
-      return b.animate(Array.from(val[k], (v) => ({ transform: `scaleY(${(0.16 + 0.84 * Math.min(1, v / top)).toFixed(2)})` })), { duration: a.dur * 1000, fill: "both" });
-    });
+    const val = songLevels(a, 1600);
+    bars = [...box.children].map((b, k) => b.animate(Array.from(val[k], (v) => ({ transform: `scaleY(${(0.16 + 0.84 * v).toFixed(2)})` })), { duration: a.dur * 1000, fill: "both" }));
     box.classList.remove("is-loose");
     progress();
   };

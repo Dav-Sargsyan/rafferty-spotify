@@ -76,7 +76,8 @@ namespace RaffertyAudio
 
     sealed class OverlayStyle
     {
-        public bool On, Next = true, Sub = true, Plate, HideInSpotify, HidePaused = true;
+        public bool On, Next = true, Sub = true, Plate, HideInSpotify, HidePaused = true, Lines = true, Pill;
+        public string PillAt = "center";
         public int Size = 34;
         public Color Color = Color.White;
         public string Font = "";
@@ -91,6 +92,9 @@ namespace RaffertyAudio
             if (q.TryGetValue("plate", out v)) s.Plate = v == "1";
             if (q.TryGetValue("inspotify", out v)) s.HideInSpotify = v == "1";
             if (q.TryGetValue("paused", out v)) s.HidePaused = v == "1";
+            if (q.TryGetValue("lines", out v)) s.Lines = v == "1";
+            if (q.TryGetValue("pill", out v)) s.Pill = v == "1";
+            if (q.TryGetValue("pillAt", out v)) s.PillAt = v == "left" || v == "right" ? v : "center";
             if (q.TryGetValue("font", out v)) s.Font = v;
             if (q.TryGetValue("size", out v) && int.TryParse(v, out n)) s.Size = Math.Max(16, Math.Min(96, n));
             if (q.TryGetValue("color", out v) && int.TryParse(v, System.Globalization.NumberStyles.HexNumber, null, out n)) s.Color = Color.FromArgb(255, (n >> 16) & 255, (n >> 8) & 255, n & 255);
@@ -355,7 +359,7 @@ namespace RaffertyAudio
             int t = Environment.TickCount - tipStart; float a = t < 160 ? t / 160f : t < 1700 ? 1f : 1f - (t - 1700) / 260f;
             var scr = Screen.PrimaryScreen.Bounds;
             if (a <= 0) { tipTimer.Stop(); a = 0; }
-            tip.Draw(tipBmp, new Point(scr.X + (scr.Width - tipBmp.Width) / 2, scr.Y + (int)(scr.Height * 0.045f) - (int)((1 - Math.Max(0, a)) * 8)), (byte)(255 * a));
+            tip.Draw(tipBmp, new Point(scr.X + (scr.Width - tipBmp.Width) / 2, scr.Y + (int)(scr.Height * (pillA > 0 && style.PillAt == "center" ? 0.105f : 0.045f)) - (int)((1 - Math.Max(0, a)) * 8)), (byte)(255 * a));
             tipTimer.Interval = t > 200 && t < 1650 ? 60 : 16;
         }
 
@@ -380,7 +384,7 @@ namespace RaffertyAudio
             var s = OverlayStyle.Parse(q, style);
             style = s;
             if (!s.On && win == null) return;
-            Do(delegate { Ensure(); if (!s.On) EndMove(); shownKey = ""; Step(); });
+            Do(delegate { Ensure(); if (!s.On) EndMove(); shownKey = ""; Step(); pillKey = ""; PillStep(); });
         }
 
         // Текст целиком: «миллисекунды \t строка \t перевод» построчно
@@ -403,7 +407,7 @@ namespace RaffertyAudio
         {
             int tick = Environment.TickCount;
             if (win == null && !style.On) { basePos = pos; baseTick = tick; playing = play; rate = speed; return; }
-            Do(delegate { basePos = pos; baseTick = tick; playing = play; rate = speed; Step(); });
+            Do(delegate { basePos = pos; baseTick = tick; playing = play; rate = speed; Step(); PillStep(); });
         }
 
         public static void Move(bool on) { Do(delegate { Ensure(); if (on) { moving = true; movingTill = Environment.TickCount + 120000; win.SetMovable(true); shownKey = ""; Step(); } else EndMove(); }); }
@@ -429,7 +433,129 @@ namespace RaffertyAudio
             win.RightClick = EndMove;
             next = new System.Windows.Forms.Timer(); next.Tick += delegate { next.Stop(); Step(); };
             frame = new System.Windows.Forms.Timer { Interval = 15 }; frame.Tick += delegate { Frame(); };
-            watch = new System.Windows.Forms.Timer { Interval = 700 }; watch.Tick += delegate { if (moving && Environment.TickCount - movingTill > 0) EndMove(); Step(); if (!hidden) win.Raise(); };
+            watch = new System.Windows.Forms.Timer { Interval = 700 }; watch.Tick += delegate { if (moving && Environment.TickCount - movingTill > 0) EndMove(); Step(); PillStep(); if (!hidden) win.Raise(); if (pillA > 0) pill.Raise(); };
+        }
+
+        // ----- плашка с песней вверху экрана -----
+        const int LevelRate = 6;                     // кадров громкости в секунду, по пять полосок в каждом
+        static Layer pill; static System.Windows.Forms.Timer pillTimer;
+        static Bitmap pillBase, pillFrame, pillCover; static byte[] levels = new byte[0];
+        static string pillTitle = "", pillArtist = "", pillKey = "";
+        static float pillA; static bool pillWant; static int pillTick;
+
+        // Четыре строки: название, исполнитель, обложка (JPEG в base64), громкость полосок цифрами 0–9
+        public static void SetPill(string body)
+        {
+            string[] p = body.Split('\n');
+            Bitmap cover = null;
+            if (p.Length > 2 && p[2].Length > 100)
+                try { using (var m = new MemoryStream(Convert.FromBase64String(p[2].Trim()))) using (var i = Image.FromStream(m)) if (i.Width <= 1024 && i.Height <= 1024) cover = new Bitmap(i); } catch { }
+            var l = new byte[p.Length > 3 ? Math.Min(p[3].Length, 200000) : 0];
+            for (int i = 0; i < l.Length; i++) l[i] = (byte)Math.Max(0, Math.Min(9, p[3][i] - '0'));
+            string t = Clip(p[0]), a = p.Length > 1 ? Clip(p[1]) : "";
+            if (pill == null && !style.On && t.Length == 0) return;
+            Do(delegate
+            {
+                if (pillCover != null) pillCover.Dispose();
+                pillCover = cover; levels = l; pillTitle = t; pillArtist = a; pillKey = "";
+                if (style.On) Ensure();
+                PillStep();
+            });
+        }
+
+        static void PillStep()
+        {
+            pillWant = style.On && style.Pill && pillTitle.Length > 0 && !(style.HidePaused && !playing) && !(style.HideInSpotify && Spotify.IsForeground()) && Spotify.Root() != null;
+            if (!pillWant && pillA <= 0) return;
+            if (pill == null)
+            {
+                pill = new Layer(); pill.Show();
+                pillTimer = new System.Windows.Forms.Timer(); pillTimer.Tick += delegate { PillFrame(); };
+            }
+            string key = pillTitle + "\n" + pillArtist + "\n" + Screen.PrimaryScreen.Bounds + style.PillAt;
+            if (pillWant && key != pillKey)
+            {
+                pillKey = key;
+                var b = RenderPill(pillTitle, pillArtist, pillCover, Screen.PrimaryScreen.Bounds.Height / 1080f);
+                if (pillBase != null) { pillBase.Dispose(); pillFrame.Dispose(); }
+                pillBase = b; pillFrame = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppPArgb);
+            }
+            if (!pillTimer.Enabled) { pillTick = Environment.TickCount; pillTimer.Interval = 15; pillTimer.Start(); }
+        }
+
+        static void PillFrame()
+        {
+            int now = Environment.TickCount; float step = (now - pillTick) / 260f; pillTick = now;
+            pillA = pillWant ? Math.Min(1f, pillA + step) : Math.Max(0f, pillA - step);
+            var area = Screen.PrimaryScreen.Bounds; float k = area.Height / 1080f, e = 1 - (1 - pillA) * (1 - pillA);
+            using (var g = Graphics.FromImage(pillFrame))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy; g.DrawImageUnscaled(pillBase, 0, 0);
+                g.CompositingMode = CompositingMode.SourceOver; g.SmoothingMode = SmoothingMode.AntiAlias;
+                DrawBars(g, k, playing ? Pos() : -1);
+            }
+            int x = style.PillAt == "left" ? area.Left + (int)(10 * k) : style.PillAt == "right" ? area.Right - pillFrame.Width - (int)(10 * k) : area.Left + (area.Width - pillFrame.Width) / 2;
+            pill.Draw(pillFrame, new Point(x, area.Top + (int)(2 * k) - (int)((1 - e) * 14 * k)), (byte)(255 * e));
+            // Полоскам хватает двадцати кадров, а стоящей плашке не нужен ни один
+            if (pillA <= 0 || (pillA >= 1 && !playing)) pillTimer.Stop(); else pillTimer.Interval = pillA < 1 ? 15 : 50;
+        }
+
+        const float PW = 332, PH = 68, PM = 16;      // размер плашки и запас под тень
+        static void DrawBars(Graphics g, float k, int pos)
+        {
+            float f = pos / 1000f * LevelRate; int i = (int)f, n = levels.Length / 5; float t = f - i;
+            using (var br = new SolidBrush(Color.FromArgb(236, 242, 245, 250)))
+                for (int b = 0; b < 5; b++)
+                {
+                    float v = pos < 0 || n == 0 || i + 1 >= n ? 0.12f : (levels[i * 5 + b] * (1 - t) + levels[(i + 1) * 5 + b] * t) / 9f;
+                    float h = (5 + 23 * v) * k, x = (PM + PW - 56 + b * 7f) * k;
+                    using (var r = Ink.Round(new RectangleF(x, (PM + PH / 2) * k - h / 2, 3.4f * k, h), 1.7f * k)) g.FillPath(br, r);
+                }
+        }
+
+        static Bitmap RenderPill(string t, string a, Bitmap cover, float k)
+        {
+            var bmp = new Bitmap((int)Math.Ceiling((PW + PM * 2) * k), (int)Math.Ceiling((PH + PM * 2) * k), PixelFormat.Format32bppPArgb);
+            using (var g = Ink.Open(bmp))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                var box = new RectangleF(PM * k, PM * k, PW * k, PH * k);
+                for (int i = 12; i >= 1; i--)
+                    using (var p = Ink.Round(new RectangleF(box.X - i * k, box.Y - i * k + 3 * k, box.Width + 2 * i * k, box.Height + 2 * i * k), box.Height / 2 + i * k))
+                    using (var br = new SolidBrush(Color.FromArgb(5, 0, 0, 0))) g.FillPath(br, p);
+                using (var p = Ink.Round(box, box.Height / 2))
+                {
+                    using (var br = new LinearGradientBrush(box, Color.FromArgb(246, 35, 31, 38), Color.FromArgb(246, 28, 26, 32), 90f)) g.FillPath(br, p);
+                    using (var br = new LinearGradientBrush(box, Color.FromArgb(105, 255, 255, 255), Color.FromArgb(58, 255, 255, 255), 12f))
+                    {
+                        br.InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(105, 255, 255, 255), Color.FromArgb(28, 255, 255, 255), Color.FromArgb(62, 255, 255, 255) }, Positions = new[] { 0f, 0.45f, 1f } };
+                        using (var pen = new Pen(br, 1.4f * k)) g.DrawPath(pen, p);
+                    }
+                }
+                var art = new RectangleF(box.X + 9 * k, box.Y + 9 * k, 50 * k, 50 * k);
+                using (var p = Ink.Round(art, 13 * k))
+                {
+                    if (cover == null) using (var br = new SolidBrush(Color.FromArgb(255, 58, 53, 64))) g.FillPath(br, p);
+                    else
+                        using (var br = new TextureBrush(cover, WrapMode.Clamp))
+                        {
+                            br.TranslateTransform(art.X, art.Y); br.ScaleTransform(art.Width / cover.Width, art.Height / cover.Height);
+                            g.FillPath(br, p);
+                        }
+                }
+                float x = box.X + 72 * k, w = PW * k - 72 * k - 68 * k;
+                using (var fam = Ink.Family("Segoe UI"))
+                using (var f1 = new Font(fam, 15 * k, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var f2 = new Font(fam, 12.5f * k, FontStyle.Regular, GraphicsUnit.Pixel))
+                using (var fmt = new StringFormat(StringFormat.GenericTypographic) { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.LineLimit, LineAlignment = StringAlignment.Center })
+                using (var b1 = new SolidBrush(Color.FromArgb(255, 242, 245, 250)))
+                using (var b2 = new SolidBrush(Color.FromArgb(158, 242, 245, 250)))
+                {
+                    g.DrawString(t, f1, b1, new RectangleF(x, box.Y + (a.Length > 0 ? 12 : 22) * k, w, 24 * k), fmt);
+                    if (a.Length > 0) g.DrawString(a, f2, b2, new RectangleF(x, box.Y + 34 * k, w, 20 * k), fmt);
+                }
+            }
+            return bmp;
         }
 
         static Screen Where() { return hasPos ? Screen.FromPoint(Point.Round(center)) : Screen.PrimaryScreen; }
@@ -437,7 +563,7 @@ namespace RaffertyAudio
         static bool ShouldHide()
         {
             if (moving) return false;
-            if (!style.On || (lines.Count == 0)) return true;
+            if (!style.On || !style.Lines || lines.Count == 0) return true;
             if (!playing && style.HidePaused) return true;
             if (style.HideInSpotify && Spotify.IsForeground()) return true;
             return Spotify.Root() == null;
