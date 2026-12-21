@@ -1125,7 +1125,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "12";
+        public const string Version = "13";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1585,13 +1585,15 @@ namespace RaffertyAudio
                     else if (path == "/overlay/move") Stage.Move(query.Contains("on=1"));
                     else if (path == "/overlay/reset") Stage.ResetPos();
                     else if (path == "/overlay/song") { string v; Args(query).TryGetValue("title", out v); Stage.SetSong(v ?? "", body); }
-                    else if (path == "/overlay/pill") Stage.SetPill(body);
-                    else if (path == "/overlay/sync")
+                    else if (path == "/pill/set") Pill.Set(Args(query));
+                    else if (path == "/pill/song") Pill.Song(body);
+                    else if (path == "/overlay/sync" || path == "/pill/sync")
                     {
                         var a = Args(query); string v; int pos = 0; double rate = 1;
                         if (a.TryGetValue("pos", out v)) int.TryParse(v, out pos);
                         if (a.TryGetValue("rate", out v) && (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rate) || !(rate >= 0.25 && rate <= 4))) rate = 1;
-                        Stage.Sync2(pos, a.TryGetValue("play", out v) && v == "1", rate);
+                        bool play = a.TryGetValue("play", out v) && v == "1";
+                        if (path == "/pill/sync") Pill.Sync(pos, play, rate); else Stage.Sync2(pos, play, rate);
                     }
                     else if (path == "/fetch")
                     {
@@ -1623,7 +1625,7 @@ namespace RaffertyAudio
                                   ",\"eq\":\"" + eq.ToQuery() + "\",\"eqActive\":" + (eq.Active ? "true" : "false") +
                                   ",\"device\":{\"id\":\"" + Json(Phones.DevId) + "\",\"name\":\"" + Json(Phones.DevName) + "\"},\"hp\":\"" + Json(Phones.Current == null ? "" : Phones.Current.Name) + "\"" +
                                   ",\"level\":{\"on\":" + (level.On ? "true" : "false") + ",\"gain\":" + level.Gain.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ",\"night\":" + level.Night + "}" +
-                                  ",\"overlay\":" + (Stage.OverlayOn ? "true" : "false") + ",\"moving\":" + (Stage.Moving ? "true" : "false") + extra +
+                                  ",\"pill\":" + (Pill.On ? "true" : "false") + ",\"overlay\":" + (Stage.OverlayOn ? "true" : "false") + ",\"moving\":" + (Stage.Moving ? "true" : "false") + extra +
                                   ",\"autoTrim\":" + (AutoTrim.On ? "true" : "false") + ",\"trimmedMB\":" + AutoTrim.Freed +
                                   ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
                                   ",\"updateLog\":\"" + Json(LastLine(Path.Combine(Home, "update.log"))) + "\"}";

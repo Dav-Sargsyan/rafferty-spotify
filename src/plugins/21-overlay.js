@@ -31,11 +31,8 @@ plugins.define({
   icon: "screen",
   enabledByDefault: false,
   tags: ["тексты", "оверлей", "игра", "караоке"],
-  description: "Строка песни и плашка с обложкой висят поверх других окон и не мешают мыши. В играх видна, если игра идёт в окне или в окне без рамки.",
+  description: "Строка песни висит поверх других окон и не мешает мыши. В играх видна, если игра идёт в окне или в окне без рамки.",
   settings: [
-    { key: "pill", type: "toggle", label: "Плашка с песней вверху экрана", default: true, hint: "Обложка, название и полоски звука, как в сценах текстов" },
-    { key: "pillAt", type: "select", label: "Где плашка", default: "center", options: [{ value: "left", label: "Слева" }, { value: "center", label: "По центру" }, { value: "right", label: "Справа" }] },
-    { key: "lines", type: "toggle", label: "Строки песни", default: true, hint: "Выключите, если нужна только плашка" },
     { key: "size", type: "slider", label: "Размер", min: 18, max: 80, step: 2, default: 34, format: (v) => v + "" },
     { key: "color", type: "color", label: "Цвет строки", default: "#ffffff" },
     { key: "next", type: "toggle", label: "Показывать следующую строку", default: true },
@@ -46,7 +43,7 @@ plugins.define({
   ],
 
   start(ctx) {
-    const KEYS = ["pill", "pillAt", "lines", "size", "color", "next", "sub", "plate", "paused", "inspotify"];
+    const KEYS = ["size", "color", "next", "sub", "plate", "paused", "inspotify"];
     const st = { online: null, moving: false, lines: 0 };
     let shown = ctx.get("shown") !== false, run = 0, chain = Promise.resolve(), paint = () => {};
     // Запросы идут строго по очереди: место в песне не должно обогнать её текст
@@ -78,31 +75,7 @@ plugins.define({
       const sub = lyrics.extra && ctx.get("sub") ? await lyrics.extra(item, res).catch(() => null) : null;
       if (sub && my === run) push(sub);
     };
-    // Плашка: всё, что ей нужно, отправляем один раз на песню, дальше модуль рисует её сам
-    let pillRun = 0;
-    const cover64 = async (url) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous"; img.src = url;
-      await img.decode();
-      const c = h("canvas", { width: 160, height: 160 });
-      c.getContext("2d").drawImage(img, 0, 0, 160, 160);
-      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
-    };
-    const pill = async () => {
-      const my = ++pillRun, item = player.item();
-      if (!shown || !ctx.get("pill")) return;
-      if (!item || player.isAd(player.state)) return send("/overlay/pill", "\n\n\n");
-      const url = R.imageUrl(item, "large") || R.imageUrl(item, "small"), one = (t) => String(t || "").replace(/\s+/g, " ");
-      const [art, a] = await Promise.all([url ? cover64(url).catch(() => "") : "", getAnalysis(item).catch(() => null)]);
-      if (my !== pillRun) return;
-      let lv = "";
-      if (a) { const v = songLevels(a); for (let i = 0; i < v[0].length; i++) for (let k = 0; k < 5; k++) lv += Math.round(v[k][i] * 9); }
-      send("/overlay/pill", [one(item.name), one(player.artists(item)), art, lv].join("\n"));
-      sync();
-    };
-    ctx.on(player, "songchange", pill);
-    ctx.onSetting("pill", pill);
-    const all = () => { style(); pill(); song(); };
+    const all = () => { style(); song(); };
     const show = (on) => { shown = on; ctx.set("shown", on); all(); paintOverlayBtn(); };
 
     ctx.on(player, "songchange", song);
@@ -130,7 +103,7 @@ plugins.define({
         note.textContent = st.online === false ? "Звуковой модуль Rafferty не отвечает, текст рисует он. Перезапустите Spotify или переустановите Rafferty."
           : st.moving ? "Перетащите текст мышью. Когда место понравится, нажмите на нём правой кнопкой."
           : !shown ? "Текст скрыт. Показать его можно здесь или сочетанием Ctrl+Shift+O."
-          : player.item() && !st.lines && ctx.get("lines") ? "Для этой песни нет текста со временем, поэтому на экране пусто." : "Над игрой в полноэкранном режиме Windows ничего показать не даёт. Переключите её в «Окно без рамки».";
+          : player.item() && !st.lines ? "Для этой песни нет текста со временем, поэтому на экране пусто." : "Над игрой в полноэкранном режиме Windows ничего показать не даёт. Переключите её в «Окно без рамки».";
       };
       paint();
       return box;

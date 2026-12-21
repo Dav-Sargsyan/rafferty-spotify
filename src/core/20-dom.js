@@ -72,6 +72,7 @@ const ICONS = {
   disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
   fresh: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v4M10 15h4"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+  pill: '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="7.200" cy="12" r="1.900" fill="currentColor" stroke="none"/><path d="M12.500 11v2M15.200 10v4M17.900 11v2"/>',
   screen: '<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9 20.500h6M7.5 13.500h9"/>',
   eq: '<path d="M6 4v5M6 14v6M12 4v9M12 18v2M18 4v3M18 12v8"/><circle cx="6" cy="11.5" r="2.3"/><circle cx="12" cy="15.5" r="2.3"/><circle cx="18" cy="9.5" r="2.3"/>',
   shuffle: '<path d="M3 6.5h2.6c1.700 0 3.200.8 4.200 2.200l4.400 6.600c1 1.400 2.500 2.200 4.200 2.200H21M3 17.500h2.600c1.700 0 3.200-.8 4.200-2.200l.7-1M13.500 9.700l.7-1c1-1.400 2.500-2.200 4.200-2.200H21"/><path d="M18.500 4l2.500 2.500L18.500 9M18.500 15l2.500 2.500-2.500 2.500"/>',

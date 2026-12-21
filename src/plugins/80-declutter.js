@@ -14,6 +14,8 @@ plugins.define({
     { key: "lyrics", type: "toggle", label: "Микрофон Spotify в плеере", hint: "Тексты Rafferty открывает соседняя кнопка", default: true },
     { key: "full", type: "toggle", label: "Кнопка «Во весь экран» в плеере", default: true },
     { key: "overlayBtn", type: "toggle", label: "Кнопка «Текст поверх окон» в плеере", default: false },
+    { key: "pillBtn", type: "toggle", label: "Кнопка «Плашка с песней» в плеере", default: false },
+    { key: "pip", type: "toggle", label: "Кнопка мини-плеера Spotify", hint: "Вместо неё есть компактный режим Rafferty", default: true },
     { key: "whatsNew", type: "toggle", label: "Кнопка «Что нового» (колокольчик)", default: false },
     { key: "friends", type: "toggle", label: "Кнопка «Друзья»", default: false },
     { key: "install", type: "toggle", label: "«Установить приложение»", default: true },
@@ -24,6 +26,8 @@ plugins.define({
       lyrics: '[data-testid="lyrics-button"]',
       full: '[data-testid="fullscreen-mode-button"]',
       overlayBtn: ".raf-ov-btn",
+      pillBtn: ".raf-pill-btn",
+      pip: '[data-testid="pip-toggle-button"]',
       whatsNew: '[data-testid="whats-new-feed-button"], button[aria-label="What\'s New"], button[aria-label="Что нового"]',
       friends: '[data-testid="friend-activity-button"], button[aria-label="Friend Activity"], button[aria-label="Действия друзей"], button[aria-label="Друзья"]',
       install: 'a[href*="/download"], button[aria-label="Install App"], button[aria-label="Установить приложение"]',
@@ -50,7 +54,7 @@ plugins.define({
     ctx.css(".raf-hidden{display:none !important;}");
     ctx.watch('[data-testid="home-chips-row"], [role="listbox"], [role="tablist"], button[role="checkbox"]', hideChips);
 
-    ["lyrics", "full", "overlayBtn", "whatsNew", "friends", "install"].forEach((k) => ctx.onSetting(k, applyCss));
+    ["lyrics", "full", "overlayBtn", "pillBtn", "pip", "whatsNew", "friends", "install"].forEach((k) => ctx.onSetting(k, applyCss));
     ctx.on(plugins, "change", applyCss);   // без наших текстов родной микрофон нужен
     ctx.onSetting("podcasts", hideChips);
     ctx.onStop(() => document.querySelectorAll(".raf-hidden").forEach((e) => e.classList.remove("raf-hidden")));
