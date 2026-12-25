@@ -1384,5 +1384,6 @@
 "Теперь проверяется каждый исполнитель, от которого у вас есть хотя бы две любимые песни, а не сорок самых частых.": "Rafferty now checks every artist with at least two of your liked songs, not just the forty you play most.",
 "В теме «Остров» обложка светится на всех страницах, в том числе у исполнителя и в правой панели": "In the Island theme the cover now glows on every page, including artists and the right panel",
 "статистика: картинка": null,
-"В статистике видны фото исполнителей и обложки песен из загруженного архива": "Statistics now show artist photos and covers for songs from your imported archive"
+"В статистике видны фото исполнителей и обложки песен из загруженного архива": "Statistics now show artist photos and covers for songs from your imported archive",
+"В теме «Остров» за песнями исполнителя больше нет тёмного прямоугольника, а его фото плавно переходит в фон": "In the Island theme there is no dark rectangle behind an artist's songs anymore, and the artist photo fades into the background"
 }

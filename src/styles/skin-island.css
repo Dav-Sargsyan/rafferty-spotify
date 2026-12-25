@@ -14,6 +14,16 @@ html[data-raf-skin="island"] #main-view { border-radius: 26px; }
 html[data-raf-skin="island"] #main-view [data-testid="entity-header"] > div:first-child,
 html[data-raf-skin="island"] #main-view div[style*="--background-base"]:empty { background: none !important; }
 html[data-raf-skin="island"] .raf-plate { background-color: transparent !important; background-image: none !important; }
+/* Фото исполнителя Spotify закрепляет за страницей, при прокрутке закрашивает тёмным и прячет под подложку.
+   Подложки у темы нет, поэтому фото снизу переходит в фон, а при прокрутке уезжает вместе со страницей и тает.
+   Двигает его сама прокрутка (animation-timeline), без скриптов */
+html[data-raf-skin="island"] #main-view [data-testid="overscroll-background"] { display: none !important; }
+html[data-raf-skin="island"] #main-view [data-testid="background-image"] + div::after { content: none !important; }
+html[data-raf-skin="island"] #main-view :is([data-testid="background-image"], [data-testid="background-image"] + div) {
+  -webkit-mask-image: linear-gradient(#000 35%, transparent 88%); mask-image: linear-gradient(#000 35%, transparent 88%);
+  animation: raf-hero-away linear both !important; animation-timeline: --main-view-scroll !important; animation-range: 0 38vh !important;
+}
+@keyframes raf-hero-away { to { opacity: 0; translate: 0 -38vh; } }
 /* Верхняя строка закрывает список под собой, но рисует тот же фон, что и вся страница: шва не видно.
    Место картинки считает seatArt. Не background-attachment: fixed: с ним прокрутка идёт через процессор */
 html[data-raf-skin="island"] #main-view [data-testid="topbar"] > div:first-child { background: #15131c var(--art-at, center) / var(--art-size, cover) no-repeat !important; border-radius: 26px 26px 0 0; }
