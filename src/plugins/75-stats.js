@@ -121,15 +121,73 @@ plugins.define({
     };
     const years = () => [...new Set([...(H ? Object.keys(H.years).map(Number) : []), ...plays().map((p) => new Date(p.t).getFullYear())])].sort((a, b) => b - a);
 
+    // ----- обложки и фото -----
+    // В архиве Spotify картинок нет, а у исполнителей их нет и в журнале. Находим сами и запоминаем:
+    // { t: { ключ песни: [адрес, когда] }, a: { имя: [адрес, когда, uri] } }. Не нашли — спросим снова через неделю
+    let pics = null, picsT = 0;
+    const picsLoad = () => (pics ||= store.get("pics").then((x) => ({ t: {}, a: {}, ...x })).catch(() => ({ t: {}, a: {} })));
+    const picsSave = async () => { const x = await picsLoad(); clearTimeout(picsT); picsT = setTimeout(() => store.set("pics", x).catch(() => {}), 1500); };
+    const known = (x) => x && (x[0] || now() - x[1] < 7 * 86400000);
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase() || lib.similar(a, b) >= 0.85;
+    const findSong = async (name, artist, uri) => {
+      const l = (await lib.search(`${artist} ${name}`)).filter((x) => x.cover);
+      return l.find((x) => x.uri === uri) || l.find((x) => same(x.name, name) && x.artists.some((a) => same(a.name, artist))) || null;
+    };
+    const asked = new Map();   // одну и ту же картинку не ищем дважды одновременно
+    const once = (key, f) => { if (!asked.has(key)) asked.set(key, f().finally(() => asked.delete(key))); return asked.get(key); };
+    const songPic = (x, broken) => once("t" + x.u + x.n + x.a, async () => {
+      if (x.img && !broken) return x.img;
+      const all = (await picsLoad()).t, key = x.u ? idOf(x.u) : `${x.n}|${x.a}`;
+      if (known(all[key]) && !broken) return all[key][0];
+      const f = await findSong(x.n, String(x.a || "").split(", ")[0], x.u);
+      all[key] = [(f && f.cover) || "", now()]; picsSave();
+      return all[key][0];
+    });
+    const artistPic = (a, song) => once("a" + a.name, async () => {
+      const all = (await picsLoad()).a, was = all[a.name];
+      if (known(was)) return was[0];
+      // Адрес исполнителя: из журнала, а если его там нет — по его же песне
+      let uri = a.uri || (was && was[2]) || (Object.values(meta()).find((m) => m.an === a.name && m.au) || {}).au;
+      if (!uri) {
+        const s = song || Object.values((H && H.names) || {}).find((x) => x[1] === a.name);
+        const f = s && (await findSong(s[0], a.name));
+        uri = f && (f.artists.find((x) => same(x.name, a.name)) || {}).uri;
+      }
+      let img = "";
+      if (uri) {
+        const u = ((await R.gql("queryArtistOverview", { uri, locale: "", includePrerelease: false })).data || {}).artistUnion || {};
+        const l = (((u.visuals || {}).avatarImage || {}).sources || []).slice().sort((x, y) => (x.width || 0) - (y.width || 0));
+        img = (l.find((x) => x.width >= 150) || l[l.length - 1] || {}).url || "";
+      }
+      all[a.name] = [img, now(), uri || ""]; picsSave();
+      return img;
+    });
+    // Место под картинку видно сразу, сама она появляется, когда нашлась. Не больше четырёх запросов разом
+    let queue = [], active = 0;
+    const pump = () => { while (active < 4 && queue.length) { const f = queue.shift(); active++; f().finally(() => { active--; pump(); }); } };
+    const pic = (src, find, cls) => {
+      const el = h("i", { class: "raf-stats-pic " + (cls || "") });
+      const show = (url, last) => {
+        if (!url) return;
+        const im = h("img", { alt: "", draggable: "false" });
+        im.onload = () => el.replaceChildren(im);
+        im.onerror = () => { if (!last) seek(true); };
+        im.src = url;
+      };
+      const seek = (broken) => { queue.push(async () => { if (!el.isConnected) await sleep(400); if (el.isConnected) try { show(await find(broken), true); } catch (e) { warn("статистика: картинка", e); } }); setTimeout(pump); };
+      if (src) show(src); else seek(false);
+      return el;
+    };
+
     // ----- карточка года -----
     const card = async (year) => {
       const s = yearly(year, 5), W = 1080, HT = 1350, cv = h("canvas", { width: W, height: HT }), g = cv.getContext("2d");
       const css = getComputedStyle(document.documentElement), font = (css.getPropertyValue("--raf-font") || "sans-serif").trim();
       const img = (src) => new Promise((ok) => { if (!src) return ok(null); const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-      // У песен из архива обложек нет: находим их поиском
-      await pool(s.tracks, 3, async (t) => { if (!t.img) try { const f = (await lib.search(`${t.a} ${t.n}`)).find((x) => lib.similar(x.name, t.n) >= 0.85); if (f) t.img = f.cover; } catch {} });
+      await pool(s.tracks, 3, async (t) => { try { t.img = await songPic(t); } catch {} });
+      await pool(s.artists, 3, async (a) => { try { a.img = await artistPic(a); } catch {} });
       const big = (u) => String(u || "").replace(/ab67616d0000[0-9a-f]{4}/, "ab67616d0000b273");
-      const [hero, ...pics] = await Promise.all([img(s.tracks[0] && big(s.tracks[0].img)), ...s.tracks.map((t) => img(t.img))]);
+      const [hero, ...covers] = await Promise.all([img(s.tracks[0] && big(s.tracks[0].img)), ...s.tracks.map((t) => img(t.img))]), faces = await Promise.all(s.artists.map((a) => img(a.img)));
       let base = [24, 24, 28];
       try { if (s.tracks[0] && s.tracks[0].img) base = color.hexToRgb((await color.fromImage(s.tracks[0].img)).vibrant); } catch {}
       const peak = Math.max(...base, 1), dark = base.map((x) => Math.round((x / peak) * 46 + 8)), rgba = (a) => `rgba(${dark.join(",")},${a})`;
@@ -150,10 +208,15 @@ plugins.define({
       text("Песни", L, 706, 34, 700, "#fff"); text("Исполнители", L + col, 706, 34, 700, "#fff");
       s.tracks.forEach((t, i) => {
         const y = 742 + i * 102;
-        g.save(); g.beginPath(); g.roundRect(L, y, 78, 78, 10); g.clip(); g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(L, y, 78, 78); if (pics[i]) g.drawImage(pics[i], L, y, 78, 78); g.restore();
+        g.save(); g.beginPath(); g.roundRect(L, y, 78, 78, 10); g.clip(); g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(L, y, 78, 78); if (covers[i]) g.drawImage(covers[i], L, y, 78, 78); g.restore();
         text(t.n, L + 100, y + 36, 29, 600, "#fff", col - 140); text(t.a, L + 100, y + 68, 24, 500, soft, col - 140);
       });
-      s.artists.forEach((a, i) => { const y = 742 + i * 102; text(a.name, L + col, y + 36, 29, 600, "#fff", W - L * 2 - col); text(`${a.c} ${plural(a.c, "прослушивание", "прослушивания", "прослушиваний")}`, L + col, y + 68, 24, 500, soft); });
+      s.artists.forEach((a, i) => {
+        const y = 742 + i * 102, x = L + col, f = faces[i], q = f ? Math.min(f.width, f.height) : 0;
+        g.save(); g.beginPath(); g.arc(x + 39, y + 39, 39, 0, 7); g.clip(); g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(x, y, 78, 78); if (f) g.drawImage(f, (f.width - q) / 2, (f.height - q) / 2, q, q, x, y, 78, 78); g.restore();
+        text(a.name, x + 100, y + 36, 29, 600, "#fff", W - L - x - 100);
+        text(`${a.c} ${plural(a.c, "прослушивание", "прослушивания", "прослушиваний")}`, x + 100, y + 68, 24, 500, soft, W - L - x - 100);
+      });
       text("rafferty", L, HT - 44, 28, 700, soft);
       return cv;
     };
@@ -214,7 +277,10 @@ plugins.define({
 .raf-stats-top { display: grid; gap: 6px; counter-reset: n; }
 .raf-stats-item { display: grid; grid-template-columns: 18px 32px 1fr auto; align-items: center; gap: 8px; font: 500 13px var(--raf-font); color: #fff; min-width: 0; }
 .raf-stats-item::before { counter-increment: n; content: counter(n); color: rgba(255,255,255,.4); font-weight: 700; text-align: right; }
-.raf-stats-item img, .raf-stats-item i { width: 32px; height: 32px; border-radius: 6px; background: rgba(255,255,255,.08); object-fit: cover; }
+.raf-stats-pic { display: block; width: 32px; height: 32px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; }
+.raf-stats-pic img { display: block; width: 100%; height: 100%; object-fit: cover; animation: raf-stats-in .25s; }
+.raf-stats-pic.is-round { border-radius: 50%; }
+@keyframes raf-stats-in { from { opacity: 0; } }
 .raf-stats-item div { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .raf-stats-item small { display: block; color: rgba(255,255,255,.5); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .raf-year-card { display: block; width: min(100%, 560px); margin: 0 auto; border-radius: 18px; }
@@ -249,10 +315,10 @@ plugins.define({
           s.plays ? h("div", { class: "raf-stats-cols" },
             h("div", null, h("div", { class: "raf-setting-label" }, "Топ треков"),
               h("div", { class: "raf-stats-top" }, s.tracks.map((t) => h("div", { class: "raf-stats-item" },
-                t.img ? h("img", { src: t.img, alt: "" }) : h("i"), h("div", null, t.n || t.u, h("small", null, t.a || "")), h("em", null, "×" + t.c))))),
+                pic(t.img, (broken) => songPic(t, broken)), h("div", null, t.n || t.u, h("small", null, t.a || "")), h("em", null, "×" + t.c))))),
             h("div", null, h("div", { class: "raf-setting-label" }, "Топ исполнителей"),
               h("div", { class: "raf-stats-top" }, s.artists.map((a) => h("div", { class: "raf-stats-item" },
-                h("i"), h("div", null, a.name, h("small", null, fmtH(a.ms))), h("em", null, "×" + a.c))))))
+                pic("", () => artistPic(a), "is-round"), h("div", null, a.name, h("small", null, fmtH(a.ms))), h("em", null, "×" + a.c))))))
             : h("div", { class: "raf-setting-hint" }, "Пока пусто. Трек засчитывается, когда вы переключаете его, если он сыграл 30 секунд или половину длины."),
           h("div", { class: "raf-group", style: { marginTop: "36px" } },
             ui.row("Карточка года", "Картинка с любимыми песнями и исполнителями, чтобы поделиться", h("div", { class: "raf-row" }, yr.slice(0, 4).map((y) => ui.button(String(y), () => openCard(y), y === yr[0] ? { kind: "primary" } : {})), yr.length ? null : ui.note("Появится, когда послушаете музыку"))),

@@ -177,6 +177,58 @@ const markWallClear = () => {
 R.watch("#main-view", markWallClear);
 themes.on("change", markWallClear);
 
+// «Остров» показывает за страницей обложку, а Spotify кладёт под содержимое сплошную подложку (на
+// странице исполнителя, в правой панели). Классы у неё меняются от версии к версии, поэтому узнаём
+// её по виду: сплошной цвет во всю ширину. Карточки уже, липкие шапки должны закрывать список — их не трогаем.
+const clearPlates = (root, box, depth = 0) => {
+  for (const el of box.children) {
+    if (el.nodeType !== 1 || el.offsetHeight < 60 || el.offsetWidth < root.offsetWidth * 0.95) { if (el.offsetWidth || !el.firstElementChild || depth > 7) continue; }
+    const s = getComputedStyle(el);
+    if (s.position === "sticky" || s.position === "fixed") continue;
+    if (!el.classList.contains("raf-plate")) {
+      const m = /^rgba?\(([^)]+)\)$/.exec(s.backgroundColor), a = m ? m[1].split(",") : [];
+      if (a.length && (a.length < 4 || +a[3] > 0.5) && !s.backgroundImage.includes("url(")) el.classList.add("raf-plate");
+    }
+    if (depth < 8) clearPlates(root, el, depth + 1);
+  }
+};
+// Верхние строки страницы и панели повторяют фон: кладём картинку так, чтобы она совпала с той, что позади
+let artSize = null, artBox = null;
+const ART_BARS = ['#main-view [data-testid="topbar"] > div:first-child', "#Desktop_PanelContainer_Id [data-npv-root] > div:first-child"];
+const seatArt = () => {
+  if (!artSize || document.documentElement.dataset.rafSkin !== "island") return;
+  const k = Math.max(innerWidth / artSize[0], innerHeight / artSize[1]), w = artSize[0] * k, hh = artSize[1] * k;
+  const bars = ART_BARS.map((s) => document.querySelector(s)).filter(Boolean), at = bars.map((el) => el.getBoundingClientRect());
+  bars.forEach((el, i) => {
+    el.style.setProperty("--art-size", `${w.toFixed(1)}px ${hh.toFixed(1)}px`);
+    el.style.setProperty("--art-at", `${((innerWidth - w) / 2 - at[i].left).toFixed(1)}px ${((innerHeight - hh) / 2 - at[i].top).toFixed(1)}px`);
+  });
+};
+// Окно или панели поменяли размер
+let seatT = 0;
+const seatLater = () => { clearTimeout(seatT); seatT = setTimeout(seatArt, 120); };
+window.addEventListener("resize", seatLater, { passive: true });
+const plates = {};
+const plateWatch = (sel) => R.watch(sel, (el) => {
+  if (document.documentElement.dataset.rafSkin !== "island") { plates[sel] = null; return; }
+  const path = (R.platform && R.platform.getHistory && (R.platform.getHistory().location || {}).pathname) || "", now = performance.now();
+  let p = plates[sel];
+  if (!p || p.el !== el || p.path !== path || p.first !== el.firstElementChild) {
+    p = plates[sel] = { el, path, first: el.firstElementChild, till: now + 12000, last: -1e9 };
+    if (!artBox) artBox = new ResizeObserver(seatLater);
+    artBox.observe(el);
+  }
+  // Страница догружается первые секунды. Дальше не трогаем: замеры при прокрутке стоили бы кадров
+  if (now > p.till) return;
+  if (now - p.last < 700) { clearTimeout(p.late); p.late = setTimeout(() => { if (plates[sel] === p && el.isConnected) { clearPlates(el, el); seatArt(); } }, 750); return; }
+  p.last = now;
+  clearPlates(el, el);
+  seatArt();
+});
+plateWatch("#main-view main");
+plateWatch("#Desktop_PanelContainer_Id");
+themes.on("change", () => { for (const k in plates) plates[k] = null; });
+
 if (DEV) {
   // Какие слои Spotify закрывают фон приложения: на секунду включаем градиент и смотрим, что над ним
   R.devTests = R.devTests || {};
@@ -228,7 +280,7 @@ themes.paintArt = () => {
     const g = c.getContext("2d");
     g.filter = "blur(6.5px) saturate(1.6) brightness(0.5)";
     g.drawImage(img, -14, -50, 220, 220);
-    try { addStyle("wall-art", `html[data-raf-skin="island"]:not([data-raf-wall]) body::before{background-image:url("${c.toDataURL()}")}`); } catch {}
+    try { const art = c.toDataURL(); artSize = [c.width, c.height]; seatArt(); addStyle("wall-art", `html[data-raf-skin="island"]:not([data-raf-wall]) body::before,html[data-raf-skin="island"]:not([data-raf-wall]) #main-view [data-testid="topbar"]>div:first-child{background-image:url("${art}")!important}html[data-raf-skin="island"]:not([data-raf-wall]) #Desktop_PanelContainer_Id [data-npv-root]>div:first-child{background-image:linear-gradient(rgba(255,255,255,.07),rgba(255,255,255,.07)),url("${art}")!important}`); } catch {}
   };
   img.src = url;
 };

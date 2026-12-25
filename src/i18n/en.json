@@ -1205,7 +1205,6 @@
 "альбомы": "albums",
 "синглы": "singles",
 "дискография": "discography",
-"Новые альбомы и синглы исполнителей, на которых вы подписаны или которых часто слушаете, без подкастов. А на странице исполнителя появляется кнопка «Все релизы»: вся дискография по годам.": "New albums and singles from artists you follow or often play, without podcasts. The artist page also gets an “All releases” button with the full discography by year.",
 "Всё": "All",
 "Альбомы": "Albums",
 "Синглы и EP": "Singles and EPs",
@@ -1219,7 +1218,6 @@
 "Новинки не загрузились: ": "New releases did not load: ",
 "Попробовать ещё раз": "Try again",
 "Такого за последние месяцы не выходило.": "Nothing like that in recent months.",
-"Пока пусто. Подпишитесь на исполнителей или послушайте любимых: их новые релизы появятся здесь.": "Nothing here yet. Follow artists or play your favorites: their new releases will appear here.",
 "Новинки": "New releases",
 "Новинки (Ctrl+Shift+N)": "New releases (Ctrl+Shift+N)",
 "От ваших исполнителей": "From your artists",
@@ -1377,5 +1375,14 @@
 " C:\\МЕДИАТЕКА ": " C:\\LIBRARY ",
 "Медиатека": "Library",
 "Создать": null,
-"Моя музыка": "My Music"
+"Моя музыка": "My Music",
+"Новые альбомы и синглы всех, на кого вы подписаны, кого часто слушаете или от кого у вас есть хотя бы две любимые песни, без подкастов. А на странице исполнителя появляется кнопка «Все релизы»: вся дискография по годам.": "New albums and singles from everyone you follow, often play or have at least two liked songs from, without podcasts. The artist page also gets an “All releases” button with the full discography by year.",
+"Пока пусто. Подпишитесь на исполнителей или добавьте в любимые хотя бы две их песни: новые релизы появятся здесь.": "Nothing here yet. Follow artists or like at least two of their songs: new releases will appear here.",
+"Проверено исполнителей: {0}": "Artists checked: {0}",
+"новинки: любимые": null,
+"Новинки от всех любимых": "New releases from everyone you like",
+"Теперь проверяется каждый исполнитель, от которого у вас есть хотя бы две любимые песни, а не сорок самых частых.": "Rafferty now checks every artist with at least two of your liked songs, not just the forty you play most.",
+"В теме «Остров» обложка светится на всех страницах, в том числе у исполнителя и в правой панели": "In the Island theme the cover now glows on every page, including artists and the right panel",
+"статистика: картинка": null,
+"В статистике видны фото исполнителей и обложки песен из загруженного архива": "Statistics now show artist photos and covers for songs from your imported archive"
 }

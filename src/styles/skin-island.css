@@ -13,7 +13,10 @@ html[data-raf-skin="island"] #main-view main div[style*="background-color"] { ba
 html[data-raf-skin="island"] #main-view { border-radius: 26px; }
 html[data-raf-skin="island"] #main-view [data-testid="entity-header"] > div:first-child,
 html[data-raf-skin="island"] #main-view div[style*="--background-base"]:empty { background: none !important; }
-html[data-raf-skin="island"] #main-view [data-testid="topbar"] > div:first-child { background: rgba(21, 19, 27, 0.96) !important; border-radius: 26px 26px 0 0; }
+html[data-raf-skin="island"] .raf-plate { background-color: transparent !important; background-image: none !important; }
+/* Верхняя строка закрывает список под собой, но рисует тот же фон, что и вся страница: шва не видно.
+   Место картинки считает seatArt. Не background-attachment: fixed: с ним прокрутка идёт через процессор */
+html[data-raf-skin="island"] #main-view [data-testid="topbar"] > div:first-child { background: #15131c var(--art-at, center) / var(--art-size, cover) no-repeat !important; border-radius: 26px 26px 0 0; }
 html[data-raf-skin="island"] #main-view [data-testid="entity-header"] h1 { font-weight: 900; letter-spacing: -0.045em; word-spacing: 0.12em; }
 html[data-raf-skin="island"] [data-testid="entity-header"] img { border-radius: 24px !important; }
 
@@ -25,7 +28,10 @@ html[data-raf-skin="island"] [data-raf-el="side"]:not(#_) {
 }
 html[data-raf-skin="island"] #Desktop_LeftSidebar_Id nav > div, html[data-raf-skin="island"] #Desktop_LeftSidebar_Id .YourLibraryX,
 html[data-raf-skin="island"] #Desktop_PanelContainer_Id,
+html[data-raf-skin="island"] #Desktop_PanelContainer_Id::before,
 html[data-raf-skin="island"] #Desktop_PanelContainer_Id > div { background: transparent !important; }
+/* Строка с названием сверху панели: под неё уезжает содержимое, поэтому рисует фон страницы и то же стекло */
+html[data-raf-skin="island"] #Desktop_PanelContainer_Id [data-npv-root] > div:first-child { background-size: auto, var(--art-size, cover) !important; background-position: 0 0, var(--art-at, center) !important; background-repeat: repeat, no-repeat !important; }
 html[data-raf-skin="island"] #Desktop_LeftSidebar_Id [role="grid"],
 html[data-raf-skin="island"] #Desktop_PanelContainer_Id [data-overlayscrollbars-viewport] > div { padding-bottom: 104px; }
 /* Высота страницы у Spotify постоянная, содержимое из неё выходит: запас под плеер нужен после содержимого */

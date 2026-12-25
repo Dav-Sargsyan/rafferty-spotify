@@ -7,7 +7,7 @@ plugins.define({
   category: "tools",
   icon: "fresh",
   tags: ["новые релизы", "альбомы", "синглы", "дискография"],
-  description: "Новые альбомы и синглы исполнителей, на которых вы подписаны или которых часто слушаете, без подкастов. А на странице исполнителя появляется кнопка «Все релизы»: вся дискография по годам.",
+  description: "Новые альбомы и синглы всех, на кого вы подписаны, кого часто слушаете или от кого у вас есть хотя бы две любимые песни, без подкастов. А на странице исполнителя появляется кнопка «Все релизы»: вся дискография по годам.",
   settings: [],
 
   start(ctx) {
@@ -25,24 +25,56 @@ plugins.define({
     };
 
     // ---------- Новинки ----------
-    let loading = null;
-    const load = (say, force) => (loading ||= (async () => {
-      const c = await store.get("releases");
-      if (!force && c && Date.now() - c.t < 6 * 36e5) return c.list;
-      const all = new Map(), from = Date.now() - 120 * DAY, put = (x) => { if (time(x) > from && time(x) < Date.now() + DAY) all.set(x.uri, { ...x, artists: x.artists.slice(0, 4) }); };
-      let feed = true, done = 0;
-      try { (await lib.followed()).forEach(put); } catch (e) { feed = false; warn("новинки", e); }
-      const fav = await lib.favArtists(40);
-      let bad = 0;
-      await pool(fav, 5, async (a) => {
-        try { (await lib.discography(a.uri, 5, a)).forEach(put); } catch (e) { bad++; warn("новинки " + a.name, e); }
-        say(`Смотрю, что нового: ${++done} из ${fav.length}`);
+    // Кого проверяем: лента подписок, все, от кого есть хотя бы две любимые песни, и те, кого часто слушаете.
+    // Исполнителей бывают сотни, поэтому ответ по каждому храним 12 часов, а список показываем по ходу проверки.
+    const KEEP = 12 * 36e5, WINDOW = 120 * DAY;
+    let loading = null, now = { text: "", list: [] };
+    const ears = new Set();
+    const tell = (text, list) => { now = { text, list: list || now.list }; ears.forEach((f) => f(now)); };
+    const check = async (force) => {
+      const c = (await store.get("releases")) || {}, by = c.by || {};
+      if (!force && c.by && Date.now() - c.t < 6 * 36e5) return c.list;
+      const recent = (l) => l.filter((x) => time(x) > Date.now() - WINDOW && time(x) < Date.now() + DAY).map((x) => ({ ...x, artists: x.artists.slice(0, 4) }));
+      let feed = null;
+      try { feed = recent(await lib.followed()); } catch (e) { warn("новинки", e); }
+      const who = new Map();
+      try { for (const a of await lib.likedArtists(2)) who.set(a.uri, a); } catch (e) { warn("новинки: любимые", e); }
+      for (const a of await lib.favArtists(40)) if (!who.has(a.uri)) who.set(a.uri, a);
+      const all = [...who.values()], next = {}, need = [];
+      for (const a of all) if (!force && by[a.uri] && Date.now() - by[a.uri].t < KEEP) next[a.uri] = by[a.uri]; else need.push(a);
+      const build = () => {
+        const m = new Map((feed || []).map((x) => [x.uri, x]));
+        for (const k in next) for (const x of recent(next[k].l)) m.set(x.uri, x);
+        return unique([...m.values()].sort((a, b) => time(b) - time(a)));
+      };
+      let done = 0, shown = 0;
+      const ask = async (a) => { next[a.uri] = { t: Date.now(), l: recent(await lib.discography(a.uri, 10, a)) }; };
+      const step = () => {
+        done++;
+        const show = Date.now() - shown > 1200;
+        if (show) shown = Date.now();
+        tell(`Смотрю, что нового: ${done} из ${need.length}`, show ? build() : null);
+      };
+      const failed = [];
+      let row = 0;   // отказов подряд: Spotify просит не спешить
+      await pool(need, 6, async (a) => {
+        if (row > 12) { failed.push(a); return; }
+        try { await ask(a); row = 0; } catch (e) { row++; failed.push(a); warn("новинки " + a.name, e); }
+        step();
       });
-      if (!feed && (!fav.length || bad === fav.length)) throw new Error("Spotify не отвечает");
-      const list = unique([...all.values()].sort((a, b) => time(b) - time(a)));
-      await store.set("releases", { t: Date.now(), list }).catch(() => {});
+      if (failed.length) { await sleep(2500); row = 0; await pool(failed, 2, async (a) => { if (row > 6) return; try { await ask(a); row = 0; } catch { row++; } }); }
+      // Кого проверить не вышло, показываем по прошлой проверке, а в следующий раз спросим снова
+      for (const a of failed) if (!next[a.uri] && by[a.uri]) next[a.uri] = { ...by[a.uri], t: 0 };
+      if (!feed && !Object.keys(next).length) throw new Error("Spotify не отвечает");
+      const list = build(), lost = failed.filter((a) => !next[a.uri] || !next[a.uri].t).length;
+      await store.set("releases", { t: lost > all.length / 4 ? 0 : Date.now(), list, by: next, n: all.length }).catch(() => {});
       return list;
-    })().finally(() => { loading = null; }));
+    };
+    const load = (onStep, force) => {
+      ears.add(onStep);
+      if (loading) onStep(now); else { now = { text: "", list: [] }; loading = check(force).finally(() => { loading = null; }); }
+      return loading.finally(() => ears.delete(onStep));
+    };
 
     const groups = (list) => {
       const today = new Date().setHours(0, 0, 0, 0), out = [["Сегодня и вчера", []], ["На этой неделе", []], ["За месяц", []], ["Раньше", []]];
@@ -50,19 +82,27 @@ plugins.define({
       return out.filter((g) => g[1].length);
     };
     const freshBody = (close) => {
-      let list = null, show = ctx.get("kind") || "all";
+      let list = null, going = false, artists = 0, show = ctx.get("kind") || "all";
       const box = h("div", { class: "raf-stack raf-fresh" }), wait = ui.loading("Смотрю, что нового…");
       const chips = ui.chips(KINDS, show, (k) => { show = k; ctx.set("kind", k); draw(); });
       const get = async (force) => {
+        if (going) return;
+        going = true; list = null;
         wait.lastChild.textContent = "Смотрю, что нового…"; box.replaceChildren(wait);
-        try { list = await load((t) => { wait.lastChild.textContent = t; }, force); draw(); }
-        catch (e) { box.replaceChildren(ui.note("Новинки не загрузились: " + e.message), h("div", { class: "raf-row" }, ui.button("Попробовать ещё раз", () => get(true)))); }
+        try {
+          const all = await load((x) => {
+            if (x.text) wait.lastChild.textContent = x.text;
+            if (x.list.length && x.list !== list) { list = x.list; draw(); }
+          }, force);
+          artists = ((await store.get("releases")) || {}).n || 0;
+          going = false; list = all; draw();
+        } catch (e) { going = false; box.replaceChildren(ui.note("Новинки не загрузились: " + e.message), h("div", { class: "raf-row" }, ui.button("Попробовать ещё раз", () => get(true)))); }
       };
       const draw = () => {
         if (!list) return;
         const part = list.filter((x) => show === "all" || kind(x) === show || (show === "album" && kind(x) === "comp"));
-        const head = h("div", { class: "raf-row raf-fresh-top" }, chips, h("span", { class: "raf-grow" }), ui.button("Обновить", () => get(true), { iconName: "refresh" }));
-        if (!part.length) return box.replaceChildren(head, ui.note(list.length ? "Такого за последние месяцы не выходило." : "Пока пусто. Подпишитесь на исполнителей или послушайте любимых: их новые релизы появятся здесь."));
+        const head = h("div", { class: "raf-row raf-fresh-top" }, chips, h("span", { class: "raf-grow" }), going ? wait : [artists ? h("span", { class: "raf-muted" }, `Проверено исполнителей: ${artists}`) : null, ui.button("Обновить", () => get(true), { iconName: "refresh" })]);
+        if (!part.length) return box.replaceChildren(head, ui.note(list.length || going ? "Такого за последние месяцы не выходило." : "Пока пусто. Подпишитесь на исполнителей или добавьте в любимые хотя бы две их песни: новые релизы появятся здесь."));
         box.replaceChildren(head, ...groups(part).map(([t, l]) => h("section", null, h("h2", { class: "raf-h" }, t), h("div", { class: "raf-rels" }, l.map((x) => ui.release(x, { sub: `${x.artists.map((a) => a.name).join(", ")}, ${ui.relType(x.type)}`, onOpen: close }))))));
       };
       get(false);

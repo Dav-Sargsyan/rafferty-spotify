@@ -224,3 +224,14 @@ lib.favArtists = async (n = 30) => {
   try { for (const t of await lib.liked(1000)) { const a = (t.artists || [])[0]; if (a) add(a.uri, a.name, 2); } } catch (e) { warn("любимые исполнители", e); }
   return [...score.values()].sort((a, b) => b.n - a.n).slice(0, n);
 };
+
+// Все, от кого среди любимых есть хотя бы min песен. Совместная песня засчитывается каждому из авторов
+lib.likedArtists = async (min = 2) => {
+  const all = new Map();
+  for (const t of await lib.liked()) for (const uri of new Set((t.artists || []).map((a) => a.uri))) {
+    if (!/^spotify:artist:/.test(uri || "") || uri === "spotify:artist:0LyfQWJT6nXafLPZqxe9Of") continue;   // последний — «Разные исполнители»
+    const x = all.get(uri) || { uri, name: t.artists.find((a) => a.uri === uri).name, n: 0 };
+    x.n++; all.set(uri, x);
+  }
+  return [...all.values()].filter((x) => x.n >= min).sort((a, b) => b.n - a.n);
+};
