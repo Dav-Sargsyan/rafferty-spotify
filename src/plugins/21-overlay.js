@@ -28,8 +28,8 @@ plugins.define({
   id: "overlay",
   name: "Текст поверх окон",
   category: "look",
+  core: true,
   icon: "screen",
-  enabledByDefault: false,
   tags: ["тексты", "оверлей", "игра", "караоке"],
   description: "Строка песни висит поверх других окон и не мешает мыши. В играх видна, если игра идёт в окне или в окне без рамки.",
   settings: [
@@ -45,7 +45,7 @@ plugins.define({
   start(ctx) {
     const KEYS = ["size", "color", "next", "sub", "plate", "paused", "inspotify"];
     const st = { online: null, moving: false, lines: 0 };
-    let shown = ctx.get("shown") !== false, run = 0, chain = Promise.resolve(), paint = () => {};
+    let shown = plugins.coreShown(ctx), run = 0, chain = Promise.resolve(), paint = () => {};
     // Запросы идут строго по очереди: место в песне не должно обогнать её текст
     const send = (path, body) => (chain = chain.then(async () => {
       try { const j = await link.call(path, body); st.online = typeof j.overlay === "boolean"; st.moving = !!j.moving; } catch { st.online = false; }

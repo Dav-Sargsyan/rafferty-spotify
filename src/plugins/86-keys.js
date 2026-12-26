@@ -1,6 +1,36 @@
 // Управление из игры: клавиши работают, даже когда Spotify свёрнут.
 // Их ловит аудиомодуль (RegisterHotKey) и передаёт сюда, а сверху экрана пишет, что сделано.
 
+// ---------- Клавиши Windows: названия и кнопка для выбора ----------
+const KEY_NAMES = { 8: "Backspace", 9: "Tab", 13: "Enter", 19: "Pause", 32: "Пробел", 33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 37: "←", 38: "↑", 39: "→", 40: "↓", 45: "Insert", 46: "Delete", 106: "Num *", 107: "Num +", 109: "Num −", 110: "Num .", 111: "Num /", 145: "ScrollLock", 186: ";", 187: "=", 188: ",", 189: "−", 190: ".", 191: "/", 192: "`", 219: "[", 220: "\\", 221: "]", 222: "'" };
+const keyName = (vk) => KEY_NAMES[vk] || (vk >= 112 && vk <= 135 ? "F" + (vk - 111) : vk >= 96 && vk <= 105 ? "Num " + (vk - 96) : (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) ? String.fromCharCode(vk) : "Клавиша " + vk);
+const keyLabel = (c) => (c ? [c[0] & 2 && "Ctrl", c[0] & 1 && "Alt", c[0] & 4 && "Shift", keyName(c[1])].filter(Boolean).join(" + ") : "Не задано");
+// Без Ctrl и Alt можно только то, чем не печатают
+const keyAlone = (vk) => (vk >= 112 && vk <= 135) || (vk >= 96 && vk <= 111) || [19, 33, 34, 35, 36, 45, 145].includes(vk);
+// Кнопка, которая ловит новое сочетание. get() — текущее, set(сочетание) — новое, reset() — вернуть обычное
+const keyButton = (get, set, reset) => {
+  const el = h("button", { class: "raf-kbd", title: "Нажмите, чтобы задать клавишу" });
+  let off = null;
+  const stop = () => { if (off) window.removeEventListener("keydown", off, true); off = null; R.hotkeyPaused = false; };
+  const show = () => { stop(); el.classList.remove("is-listening"); el.textContent = keyLabel(get()); };
+  el.addEventListener("click", () => {
+    stop(); el.textContent = "Нажмите клавишу…"; el.classList.add("is-listening"); R.hotkeyPaused = true;
+    off = (e) => {
+      if (!el.isConnected) return stop();
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === "Escape") return show();
+      const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
+      if (e.key === "Backspace" && !mods) { reset(); set(undefined); return show(); }
+      if ([16, 17, 18, 20, 91, 92, 144].includes(e.keyCode) || !e.keyCode || e.keyCode > 254) return;
+      if (!(mods & 3) && !keyAlone(e.keyCode)) { el.textContent = "Добавьте Ctrl или Alt"; return; }
+      set([mods, e.keyCode]); show();
+    };
+    window.addEventListener("keydown", off, true);
+  });
+  show();
+  return { el, show };
+};
+
 const KEY_ACTIONS = [
   ["like", "В любимые", [3, 75]],
   ["trash", "Больше не играть", [3, 68]],
@@ -23,11 +53,7 @@ plugins.define({
   settings: [{ key: "flash", type: "toggle", label: "Писать сверху экрана, что сделано", default: true }],
 
   start(ctx) {
-    const NAMES = { 8: "Backspace", 9: "Tab", 13: "Enter", 19: "Pause", 32: "Пробел", 33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 37: "←", 38: "↑", 39: "→", 40: "↓", 45: "Insert", 46: "Delete", 106: "Num *", 107: "Num +", 109: "Num −", 110: "Num .", 111: "Num /", 145: "ScrollLock", 186: ";", 187: "=", 188: ",", 189: "−", 190: ".", 191: "/", 192: "`", 219: "[", 220: "\\", 221: "]", 222: "'" };
-    const keyName = (vk) => NAMES[vk] || (vk >= 112 && vk <= 135 ? "F" + (vk - 111) : vk >= 96 && vk <= 105 ? "Num " + (vk - 96) : (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) ? String.fromCharCode(vk) : "Клавиша " + vk);
-    const label = (c) => (c ? [c[0] & 2 && "Ctrl", c[0] & 1 && "Alt", c[0] & 4 && "Shift", keyName(c[1])].filter(Boolean).join(" + ") : "Не задано");
-    // Без Ctrl и Alt можно только то, чем не печатают
-    const alone = (vk) => (vk >= 112 && vk <= 135) || (vk >= 96 && vk <= 111) || [19, 33, 34, 35, 36, 45, 145].includes(vk);
+    const label = keyLabel, alone = keyAlone;
     const combos = () => { const own = ctx.get("combos") || {}; return Object.fromEntries(KEY_ACTIONS.map(([id, , d]) => [id, id in own ? own[id] : d])); };
     const st = { online: null, busy: [] };
     let paint = () => {};

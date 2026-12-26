@@ -205,7 +205,23 @@ const barButton = {
   repeat: () => document.querySelector('[data-testid="control-button-repeat"]'),
 };
 player.canToggle = (what) => { const b = barButton[what](); return !b || !(b.disabled || b.getAttribute("aria-disabled") === "true"); };
-player.toggleShuffle = () => { const b = barButton.shuffle(); return b ? b.click() : player.api.setShuffle(!(player.state && player.state.shuffle)); };
+// Какое перемешивание идёт: "" | "on" | "smart". Умное Spotify отмечает то в состоянии, то в данных плейлиста
+player.shuffleMode = (s = player.state) => (!s ? "" : s.smartShuffle || (s.context && s.context.metadata && s.context.metadata.enhanced_context === "true") ? "smart" : s.shuffle ? "on" : "");
+// Кнопка Spotify идёт по кругу: выключено → обычное → умное. Нам нужно просто включить или выключить,
+// поэтому нажимаем, пока Spotify не подтвердит нужное
+let shuffling = false;
+player.toggleShuffle = async () => {
+  if (shuffling) return;
+  shuffling = true;
+  try {
+    const want = !player.shuffleMode();
+    for (let i = 0; i < 3 && !!player.shuffleMode() !== want; i++) {
+      const was = player.shuffleMode(), b = barButton.shuffle();
+      if (b) b.click(); else await player.api.setShuffle(want);
+      await until(() => player.shuffleMode() !== was, 1500);
+    }
+  } finally { shuffling = false; }
+};
 player.toggleRepeat = () => { const b = barButton.repeat(); return b ? b.click() : player.api.setRepeat((((player.state && player.state.repeat) || 0) + 1) % 3); };
 player.seek = (ms) => player.api.seekTo(Math.max(0, Math.round(ms)));
 player.artists = (item) => ((item && item.artists) || []).map((a) => a.name).join(", ");

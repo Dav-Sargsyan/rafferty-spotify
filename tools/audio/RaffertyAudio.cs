@@ -199,7 +199,7 @@ namespace RaffertyAudio
     // Что видит человек. Русский — в русской Windows, во всех остальных английский
     static class Lang
     {
-        static readonly bool Ru = Array.IndexOf(new[] { "ru", "be" }, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) >= 0;
+        public static bool Ru = Array.IndexOf(new[] { "ru", "be" }, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) >= 0;
         public static string T(string en, string ru) { return Ru ? ru : en; }
     }
 
@@ -365,14 +365,23 @@ namespace RaffertyAudio
             return true;
         }
 
+        // Главный процесс Spotify. Список всех процессов — дорогой запрос, поэтому найденный помним, пока он жив
+        static Process known; static int lookedAt = Environment.TickCount - 9999; static readonly object RootLock = new object();
         public static Process Root()
         {
-            Process best = null; DateTime bestT = DateTime.MaxValue;
-            foreach (var p in Process.GetProcessesByName("Spotify"))
+            lock (RootLock)
             {
-                try { if (p.StartTime < bestT) { bestT = p.StartTime; best = p; } } catch { }
+                if (known != null) { try { if (!known.HasExited) return known; } catch { } known = null; lookedAt = Environment.TickCount - 9999; }
+                if (Environment.TickCount - lookedAt < 500) return null;
+                lookedAt = Environment.TickCount;
+                Process best = null; DateTime bestT = DateTime.MaxValue;
+                foreach (var p in Process.GetProcessesByName("Spotify"))
+                {
+                    try { if (p.StartTime < bestT) { if (best != null) best.Dispose(); bestT = p.StartTime; best = p; continue; } } catch { }
+                    p.Dispose();
+                }
+                return known = best;
             }
-            return best;
         }
 
         // Играет ли Spotify прямо сейчас (состояние его аудиосессии в Windows)
@@ -387,8 +396,7 @@ namespace RaffertyAudio
         {
             uint pid;
             Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
-            foreach (var p in Process.GetProcessesByName("Spotify")) if ((uint)p.Id == pid) return true;
-            return false;
+            var root = Root(); return root != null && (uint)root.Id == pid;
         }
 
         static void ForEachSession(Action<ISimpleAudioVolume> f)
@@ -1132,7 +1140,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "15";
+        public const string Version = "18";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1149,6 +1157,7 @@ namespace RaffertyAudio
             while (true)
             {
                 Thread.Sleep(1500);
+                if (n == 12) { GC.Collect(); try { Native.EmptyWorkingSet(Process.GetCurrentProcess().Handle); } catch { } }   // после запуска
                 if (++n % 10 == 0) { try { AutoTrim.Check(); } catch (Exception e) { Log("память: " + e.Message); } }
                 if (!Phones.Any && !Signals.Listening) continue;
                 if (Phones.Refresh()) { Wake.Set(); Signals.Push("device"); }
@@ -1184,6 +1193,10 @@ namespace RaffertyAudio
             if (args.Length >= 2 && args[0] == "--probe") return Probe(args[1]);
             if (args.Length >= 1 && args[0] == "--restore") { Spotify.Restore(); return 0; }   // для установщика после остановки модуля
             if (args.Length >= 2 && args[0] == "--guard") return Guard(args[1]);
+            int old;   // перезапуск после сбоя: ждём, пока упавший модуль закроется
+            if (args.Length >= 2 && args[0] == "--after" && int.TryParse(args[1], out old)) try { Process.GetProcessById(old).WaitForExit(10000); } catch { }
+            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Batch;
+            ThreadPool.SetMinThreads(4, 2);
 
             bool created;
             var mutex = new Mutex(true, "Local\\RaffertyAudio", out created);
@@ -1192,11 +1205,10 @@ namespace RaffertyAudio
             Log("запуск, версия " + Version);
 
             AppDomain.CurrentDomain.ProcessExit += delegate { Spotify.Restore(); };
-            AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log("сбой: " + e.ExceptionObject); Spotify.Restore(); };
+            AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log("сбой: " + e.ExceptionObject); Spotify.Restore(); Revive(); };
             Spotify.Restore();   // если прошлый запуск завершился аварийно
             try { File.Delete(StopFile); } catch { }
-            StartGuard();
-            new Thread(WatchGuard) { IsBackground = true, Name = "guard" }.Start();
+            new Thread(WatchGuard, 256 * 1024) { IsBackground = true, Name = "guard" }.Start();
 
             // Усиление переживает перезапуск модуля (например, при его обновлении)
             int saved;
@@ -1204,9 +1216,9 @@ namespace RaffertyAudio
             try { if (File.Exists(EqFile)) eq = EqSettings.Parse(File.ReadAllText(EqFile)); } catch { }
             level = ParseLevel(Args(ReadText(LevelFile)), new LevelSettings());
             Phones.Load();
-            new Thread(WatchDevice) { IsBackground = true, Name = "device" }.Start();
+            new Thread(WatchDevice, 256 * 1024) { IsBackground = true, Name = "device" }.Start();
 
-            var t = new Thread(AudioLoop) { IsBackground = true, Name = "audio" };
+            var t = new Thread(AudioLoop, 512 * 1024) { IsBackground = true, Name = "audio" };
             t.Start();
             Updater.Start();
             Serve();
@@ -1219,9 +1231,32 @@ namespace RaffertyAudio
         // Если модуль закроют (диспетчер задач, сбой), Spotify остался бы без звука.
         // Сторож — вторая копия программы: дожидается закрытия модуля, возвращает громкость
         // и запускает модуль снова. Модуль в свою очередь перезапускает сторожа.
+        // Пока звук через модуль не идёт, возвращать нечего, и второго процесса нет.
         // Файл audio.stop кладут установщик и rafferty.ps1, когда останавливают модуль сами.
         static readonly string StopFile = Path.Combine(Home, "audio.stop");
         static Process guard;
+
+        static readonly object GuardLock = new object();
+        static void KeepGuard()
+        {
+            lock (GuardLock)
+            {
+                bool alive = guard != null && !guard.HasExited;
+                if (Need()) { if (!alive && !File.Exists(StopFile)) StartGuard(); }
+                else if (alive && !active) { guard.Kill(); guard.Dispose(); guard = null; }
+            }
+        }
+
+        static readonly int bornAt = Environment.TickCount;
+        static void Revive()
+        {
+            try
+            {
+                if (Environment.TickCount - bornAt < 60000 || File.Exists(StopFile) || (guard != null && !guard.HasExited)) return;
+                Process.Start(new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "--after " + Process.GetCurrentProcess().Id) { UseShellExecute = false });
+            }
+            catch { }
+        }
 
         static void StartGuard()
         {
@@ -1239,7 +1274,7 @@ namespace RaffertyAudio
             while (true)
             {
                 Thread.Sleep(5000);
-                try { if ((guard == null || guard.HasExited) && !File.Exists(StopFile)) StartGuard(); } catch { }
+                try { KeepGuard(); } catch { }
             }
         }
 
@@ -1282,7 +1317,7 @@ namespace RaffertyAudio
                 // Spotify закрыт — обычное дело, а не ошибка: спокойно ждём
                 if (Spotify.Root() == null) { lastError = Lang.T("Spotify is not running", "Spotify не запущен"); Wake.WaitOne(3000); continue; }
                 again = false;
-                try { lastError = ""; RunBoost(); }
+                try { lastError = ""; KeepGuard(); RunBoost(); }
                 catch (Exception e)
                 {
                     if (e.Message != loggedError) Log("ошибка: " + e);
@@ -1595,14 +1630,24 @@ namespace RaffertyAudio
                     else if (path == "/overlay/reset") Stage.ResetPos();
                     else if (path == "/overlay/song") { string v; Args(query).TryGetValue("title", out v); Stage.SetSong(v ?? "", body); }
                     else if (path == "/pill/set") Pill.Set(Args(query));
-                    else if (path == "/pill/song") Pill.Song(body);
-                    else if (path == "/overlay/sync" || path == "/pill/sync")
+                    else if (path == "/deck/set") Deck.Set(Args(query));
+                    else if (path == "/deck/now") Deck.Now(body);
+                    else if (path == "/deck/rows" || path == "/deck/pics")
                     {
-                        var a = Args(query); string v; int pos = 0; double rate = 1;
+                        var a = Args(query); string v, name, empty, kind; int id = 0;
+                        if (a.TryGetValue("id", out v)) int.TryParse(v, out id);
+                        a.TryGetValue("head", out name); a.TryGetValue("empty", out empty); a.TryGetValue("view", out kind);
+                        if (path == "/deck/rows") Deck.List(kind, id, name, empty, body); else Deck.Pics(kind ?? "", body);
+                    }
+                    else if (path == "/pill/song") Pill.Song(body);
+                    else if (path == "/overlay/sync" || path == "/pill/sync" || path == "/deck/sync")
+                    {
+                        var a = Args(query); string v; int pos = 0, length = 0; double rate = 1;
+                        if (a.TryGetValue("dur", out v)) int.TryParse(v, out length);
                         if (a.TryGetValue("pos", out v)) int.TryParse(v, out pos);
                         if (a.TryGetValue("rate", out v) && (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rate) || !(rate >= 0.25 && rate <= 4))) rate = 1;
                         bool play = a.TryGetValue("play", out v) && v == "1";
-                        if (path == "/pill/sync") Pill.Sync(pos, play, rate); else Stage.Sync2(pos, play, rate);
+                        if (path == "/deck/sync") Deck.Sync(pos, play, rate, length); else if (path == "/pill/sync") Pill.Sync(pos, play, rate); else Stage.Sync2(pos, play, rate);
                     }
                     else if (path == "/fetch")
                     {
@@ -1634,7 +1679,7 @@ namespace RaffertyAudio
                                   ",\"eq\":\"" + eq.ToQuery() + "\",\"eqActive\":" + (eq.Active ? "true" : "false") +
                                   ",\"device\":{\"id\":\"" + Json(Phones.DevId) + "\",\"name\":\"" + Json(Phones.DevName) + "\"},\"hp\":\"" + Json(Phones.Current == null ? "" : Phones.Current.Name) + "\"" +
                                   ",\"level\":{\"on\":" + (level.On ? "true" : "false") + ",\"gain\":" + level.Gain.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ",\"night\":" + level.Night + "}" +
-                                  ",\"pill\":" + (Pill.On ? "true" : "false") + ",\"overlay\":" + (Stage.OverlayOn ? "true" : "false") + ",\"moving\":" + (Stage.Moving ? "true" : "false") + extra +
+                                  ",\"deck\":" + (Deck.On ? "true" : "false") + ",\"deckBusy\":" + (Deck.Busy ? "true" : "false") + ",\"pill\":" + (Pill.On ? "true" : "false") + ",\"overlay\":" + (Stage.OverlayOn ? "true" : "false") + ",\"moving\":" + (Stage.Moving ? "true" : "false") + extra +
                                   ",\"autoTrim\":" + (AutoTrim.On ? "true" : "false") + ",\"trimmedMB\":" + AutoTrim.Freed +
                                   ",\"autoUpdate\":" + (Updater.Enabled ? "true" : "false") + ",\"updating\":" + (Updater.Busy ? "true" : "false") +
                                   ",\"updateLog\":\"" + Json(LastLine(Path.Combine(Home, "update.log"))) + "\"}";

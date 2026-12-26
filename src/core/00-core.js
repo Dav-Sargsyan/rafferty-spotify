@@ -164,7 +164,7 @@ R.softCover = async (url, cv, { blur = 90, saturate = 1.7, brightness = 0.62, si
   return cv;
 };
 
-// Картинка Spotify: spotify:image:ID -> https://i.scdn.co/image/ID
+// Картинка Spotify: spotify:image:ID -> https://i.scdn.co/image/ID, у плейлиста из четырёх обложек — spotify:mosaic:ID:ID:ID:ID
 R.imageUrl = (item, prefer = "xlarge") => {
   const imgs = (item && (item.images || (item.album && item.album.images))) || [];
   if (!imgs.length) return null;
@@ -173,5 +173,6 @@ R.imageUrl = (item, prefer = "xlarge") => {
   for (const l of order) { pick = imgs.find((i) => i.label === l); if (pick) break; }
   pick = pick || imgs[imgs.length - 1];
   const u = pick.url || "";
+  if (u.startsWith("spotify:mosaic:")) return "https://mosaic.scdn.co/300/" + u.slice(15).split(":").join("");
   return u.startsWith("spotify:image:") ? "https://i.scdn.co/image/" + u.slice(14) : u;
 };

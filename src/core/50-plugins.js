@@ -10,6 +10,8 @@
 //   panel(ctx) { /* необязательно: свой блок в карточке магазина, вернуть элемент */ },
 // });
 //
+// core: true — часть Rafferty: работает всегда, в списке плагинов её нет.
+//
 // Каждый плагин изолирован: ошибка выключает только его, а в «Состоянии» видно, что случилось.
 
 const plugins = (R.plugins = new Emitter());
@@ -113,16 +115,25 @@ plugins.get = (id) => registry.get(id);
 plugins.list = () => [...registry.values()];
 plugins.isEnabled = (id) => {
   const p = registry.get(id);
+  if (p && p.def.core && !p.user) return true;
   return settings.get(`plugin:${id}:enabled`, p ? p.def.enabledByDefault !== false : true);
 };
 plugins.setEnabled = async (id, on) => {
   const p = registry.get(id);
-  settings.set(`plugin:${id}:enabled`, !!on);
+  if (p && p.def.core && !p.user) { if (p.status === "running") return; on = true; }
+  else settings.set(`plugin:${id}:enabled`, !!on);
   if (!p) return;
   if (on) {
     p.status = p.status === "error" ? "off" : p.status;
     await startPlugin(p, platformReady ? "start" : "early");
   } else stopPlugin(p);
+};
+// Окно поверх экрана (текст, плашка) у встроенного плагина показывают и прячут его кнопкой.
+// Раньше его выключали целиком: переносим тот выбор, чтобы после обновления ничего не выскочило само
+plugins.coreShown = (ctx) => {
+  const key = `plugin:${ctx.id}:enabled`, was = settings.get(key, null);
+  if (was !== null) { if (!was) ctx.set("shown", false); else if (ctx.get("shown") === undefined) ctx.set("shown", true); settings.remove(key); }
+  return ctx.get("shown") === true;
 };
 plugins.restart = async (id) => {
   const p = registry.get(id);

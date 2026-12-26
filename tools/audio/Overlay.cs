@@ -122,18 +122,24 @@ namespace RaffertyAudio
         public bool Movable;
         public Action Moved, RightClick, Hit;
 
-        public Layer()
+        readonly bool active;                 // окно с фокусом: печать и мышь (игровая панель)
+        public Func<Keys, bool> Cmd;
+        protected override bool ProcessCmdKey(ref Message m, Keys key) { return (Cmd != null && Cmd(key)) || base.ProcessCmdKey(ref m, key); }
+
+        public Layer() : this(false) { }
+        public Layer(bool active)
         {
+            this.active = active;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
         }
 
-        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override bool ShowWithoutActivation { get { return !active; } }
         protected override CreateParams CreateParams
         {
-            get { var p = base.CreateParams; p.ExStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE; return p; }
+            get { var p = base.CreateParams; p.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | (active ? 0 : WS_EX_TRANSPARENT | WS_EX_NOACTIVATE); return p; }
         }
 
         public void SetMovable(bool on)
@@ -159,7 +165,7 @@ namespace RaffertyAudio
             const int NCHITTEST = 0x84, NCRBUTTONUP = 0xA5, EXITSIZEMOVE = 0x232, MOUSEACTIVATE = 0x21;
             if (m.Msg == NCHITTEST && Movable) { m.Result = new IntPtr(2); return; }        // тащить за любое место
             if (m.Msg == NCHITTEST && Hit != null) Hit();
-            if (m.Msg == MOUSEACTIVATE) { m.Result = new IntPtr(3); return; }               // фокус не забираем
+            if (m.Msg == MOUSEACTIVATE && !active) { m.Result = new IntPtr(3); return; }               // фокус не забираем
             if (m.Msg == NCRBUTTONUP && Movable) { if (RightClick != null) RightClick(); return; }
             base.WndProc(ref m);
             if (m.Msg == EXITSIZEMOVE && Moved != null) Moved();
@@ -169,14 +175,14 @@ namespace RaffertyAudio
         public sealed class Canvas : IDisposable
         {
             [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, int[] info, uint usage, out IntPtr bits, IntPtr section, uint offset);
-            public readonly Bitmap B; internal readonly IntPtr Dc; readonly IntPtr dib, old;
+            public readonly Bitmap B; internal readonly IntPtr Dc, Bits; readonly IntPtr dib, old;
             public Canvas(int w, int h)
             {
                 IntPtr bits;
                 Dc = CreateCompatibleDC(IntPtr.Zero);
                 dib = CreateDIBSection(Dc, new[] { 40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0, 0 }, 0, out bits, IntPtr.Zero, 0);
                 if (dib == IntPtr.Zero) { DeleteDC(Dc); throw new Exception("не хватило памяти под плашку"); }
-                old = SelectObject(Dc, dib);
+                old = SelectObject(Dc, dib); Bits = bits;
                 B = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
             }
             public void Dispose() { B.Dispose(); SelectObject(Dc, old); DeleteObject(dib); DeleteDC(Dc); }
@@ -187,6 +193,21 @@ namespace RaffertyAudio
             var pos = new PT(at.X, at.Y); var size = new SZ(c.B.Width, c.B.Height); var zero = new PT(0, 0);
             var blend = new BLEND { Op = 0, Flags = 0, Alpha = alpha, Format = 1 };
             UpdateLayeredWindow(Handle, IntPtr.Zero, ref pos, ref size, c.Dc, ref zero, 0, ref blend, 2);
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct RECT4 { public int L, T, R, B; }
+        [StructLayout(LayoutKind.Sequential)] struct ULWI { public int Size; public IntPtr Dst, Pos, Sz, Src, SrcPos; public int Key; public IntPtr Blend; public int Flags; public IntPtr Dirty; }
+        [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindowIndirect(IntPtr h, ref ULWI i);
+        IntPtr mem;
+        // Изменился только кусочек окна: остальное Windows заново не копирует
+        public void DrawPart(Canvas c, Rectangle part)
+        {
+            if (mem == IntPtr.Zero) mem = Marshal.AllocHGlobal(64);
+            Marshal.StructureToPtr(new SZ(c.B.Width, c.B.Height), mem, false); Marshal.StructureToPtr(new PT(0, 0), mem + 8, false);
+            Marshal.StructureToPtr(new BLEND { Op = 0, Flags = 0, Alpha = 255, Format = 1 }, mem + 16, false);
+            Marshal.StructureToPtr(new RECT4 { L = part.Left, T = part.Top, R = part.Right, B = part.Bottom }, mem + 24, false);
+            var u = new ULWI { Size = Marshal.SizeOf(typeof(ULWI)), Sz = mem, Src = c.Dc, SrcPos = mem + 8, Blend = mem + 16, Flags = 2, Dirty = mem + 24 };
+            UpdateLayeredWindowIndirect(Handle, ref u);
         }
 
         public void Draw(Bitmap bmp, Point at, byte alpha)
@@ -206,6 +227,50 @@ namespace RaffertyAudio
                 if (hb != IntPtr.Zero) DeleteObject(hb);
                 DeleteDC(mem); ReleaseDC(IntPtr.Zero, screen);
             }
+        }
+    }
+
+    // ---------- Чёткий текст ----------
+    // Мелкий текст рисует сама Windows (GDI, ClearType), как в обычных программах: буквы встают по точкам экрана.
+    // Так можно только на непрозрачном фоне. GDI стирает прозрачность под буквами, после рисования возвращаем её.
+    static class Crisp
+    {
+        [StructLayout(LayoutKind.Sequential)] struct RC { public int L, T, R, B; }
+        [StructLayout(LayoutKind.Sequential)] struct SIZE { public int W, H; }
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFontW(int h, int w, int esc, int ori, int weight, uint it, uint un, uint st, uint cs, uint op, uint cp, uint quality, uint pitch, string face);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+        [DllImport("gdi32.dll")] static extern int SetTextColor(IntPtr dc, int c);
+        [DllImport("gdi32.dll")] static extern int SetBkMode(IntPtr dc, int m);
+        [DllImport("gdi32.dll")] static extern bool GdiFlush();
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextExtentPoint32W(IntPtr dc, string s, int n, out SIZE z);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int DrawTextW(IntPtr dc, string s, int n, ref RC r, uint f);
+
+        static readonly Dictionary<int, IntPtr> fonts = new Dictionary<int, IntPtr>();
+        static IntPtr Font(float px, bool bold)
+        {
+            int h = Math.Max(8, (int)Math.Round(px)), key = h * 2 + (bold ? 1 : 0); IntPtr f;
+            if (!fonts.TryGetValue(key, out f)) fonts[key] = f = CreateFontW(-h, 0, 0, 0, bold ? 600 : 400, 0, 0, 0, 1, 0, 0, 5, 0, bold ? "Segoe UI Semibold" : "Segoe UI");
+            return f;
+        }
+        public static int Width(Layer.Canvas c, string s, float px, bool bold) { if (string.IsNullOrEmpty(s)) return 0; SIZE z; var old = SelectObject(c.Dc, Font(px, bold)); GetTextExtentPoint32W(c.Dc, s, s.Length, out z); SelectObject(c.Dc, old); return z.W; }
+
+        // align: 0 слева, 1 по центру, 2 справа. tail — длинный текст показываем с конца (строка поиска)
+        public static void Draw(Layer.Canvas c, string s, float px, bool bold, Color col, RectangleF box, int align, bool tail)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            int w = c.B.Width, h = c.B.Height; var r = new RC { L = Math.Max(0, (int)Math.Round(box.X)), T = Math.Max(0, (int)Math.Round(box.Y)), R = Math.Min(w, (int)Math.Round(box.Right)), B = Math.Min(h, (int)Math.Round(box.Bottom)) };
+            if (r.R <= r.L || r.B <= r.T) return;
+            GdiFlush();
+            // Полупрозрачных букв у GDI нет: смешиваем цвет с тем, что под строкой
+            float a = col.A / 255f, br = 0, bg = 0, bb = 0; int y0 = (r.T + r.B) / 2;
+            for (int i = 0; i < 8; i++) { int v = Marshal.ReadInt32(c.Bits, (y0 * w + r.L + (Math.Min(r.R, r.L + 160 + r.B - r.T) - 1 - r.L) * i / 7) * 4); br += (v >> 16) & 255; bg += (v >> 8) & 255; bb += v & 255; }
+            int R = (int)(col.R * a + br / 8 * (1 - a)), G = (int)(col.G * a + bg / 8 * (1 - a)), B = (int)(col.B * a + bb / 8 * (1 - a));
+            var old = SelectObject(c.Dc, Font(px, bold)); SetBkMode(c.Dc, 1); SetTextColor(c.Dc, R | G << 8 | B << 16);
+            uint f = 0x20 | 0x4 | 0x800 | (align == 1 ? 1u : align == 2 ? 2u : 0u);
+            if (tail) { SIZE z; GetTextExtentPoint32W(c.Dc, s, s.Length, out z); if (z.W > r.R - r.L) f |= 2; } else f |= 0x8000;
+            DrawTextW(c.Dc, s, s.Length, ref r, f); SelectObject(c.Dc, old); GdiFlush();
+            var row = new int[r.R - r.L];
+            for (int y = r.T; y < r.B; y++) { var at = new IntPtr(c.Bits.ToInt64() + ((long)y * w + r.L) * 4); Marshal.Copy(at, row, 0, row.Length); for (int x = 0; x < row.Length; x++) row[x] |= unchecked((int)0xFF000000); Marshal.Copy(row, 0, at, row.Length); }
         }
     }
 
@@ -302,12 +367,21 @@ namespace RaffertyAudio
                     var c = new KeySink(); c.CreateControl(); var h = c.Handle;
                     ui = c; ready.Set();
                     Application.Run();
-                }) { IsBackground = true, Name = "overlay" };
+                }, 512 * 1024) { IsBackground = true, Name = "overlay" };
                 t.SetApartmentState(ApartmentState.STA);
                 t.Start();
                 ready.WaitOne(5000);
                 return ui;
             }
+        }
+        // Игра заняла экран целиком: поверх неё Windows ничего не показывает, рисовать незачем
+        [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+        static int coveredAt = Environment.TickCount - 9999; static bool covered;
+        public static bool Covered()
+        {
+            int now = Environment.TickCount, st;
+            if (now - coveredAt > 400) { coveredAt = now; covered = SHQueryUserNotificationState(out st) == 0 && st == 3; }
+            return covered;
         }
         internal static void Do(Action a) { Ui().BeginInvoke((MethodInvoker)delegate { try { a(); } catch (Exception e) { Program.Log("экран: " + e.Message); } }); }
         static T Ask<T>(Func<T> f) { return (T)Ui().Invoke(f); }
@@ -317,11 +391,20 @@ namespace RaffertyAudio
         {
             protected override void WndProc(ref Message m)
             {
-                if (m.Msg == 0x312) { string a; if (keys.TryGetValue(m.WParam.ToInt32(), out a)) Signals.Push("key:" + a); return; }
+                if (m.Msg == 0x312) { if (m.WParam.ToInt32() == DeckId) { Deck.Toggle(); return; } string a; if (keys.TryGetValue(m.WParam.ToInt32(), out a)) Signals.Push("key:" + a); return; }
                 base.WndProc(ref m);
             }
         }
         static readonly Dictionary<int, string> keys = new Dictionary<int, string>();
+
+        // Клавиша игровой панели. false — её держит другая программа
+        const int DeckId = 900;
+        public static bool DeckKey(uint mods, uint vk)
+        {
+            if (ui == null && vk == 0) return true;
+            Ui();
+            return Ask(delegate { UnregisterHotKey(ui.Handle, DeckId); return vk == 0 || RegisterHotKey(ui.Handle, DeckId, (mods & 7) | 0x4000u, vk); });
+        }
 
         // set: "действие:модификаторы:код;…". Возвращает действия, клавиши которых занял кто-то другой
         public static string SetKeys(string set)
@@ -472,6 +555,7 @@ namespace RaffertyAudio
             if (moving) return false;
             if (!style.On || lines.Count == 0) return true;
             if (!playing && style.HidePaused) return true;
+            if (Covered()) return true;
             if (style.HideInSpotify && Spotify.IsForeground()) return true;
             return Spotify.Root() == null;
         }
@@ -587,7 +671,8 @@ namespace RaffertyAudio
         static readonly float[] Edge = { 40, 120, 320, 950, 3000, 9500 };
         static readonly object Sync = new object();
         static readonly float[] ring = new float[N]; static int head, lastData;
-        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static readonly AutoResetEvent wake = new AutoResetEvent(false), pull = new AutoResetEvent(false);
+        public static void Pull() { pull.Set(); }
         static Thread thread; static volatile bool want, live;
         static readonly float[] re = new float[N], im = new float[N], win = Window();
         static readonly float[] top = { -60, -60, -60, -60, -60 }, low = { -80, -80, -80, -80, -80 };
@@ -600,7 +685,7 @@ namespace RaffertyAudio
             if (on == want) return;
             want = on;
             if (!on) return;
-            if (thread == null) { thread = new Thread(Loop) { IsBackground = true, Name = "ears" }; thread.Start(); }
+            if (thread == null) { thread = new Thread(Loop, 256 * 1024) { IsBackground = true, Name = "ears" }; thread.Start(); }
             wake.Set();
         }
 
@@ -633,7 +718,8 @@ namespace RaffertyAudio
                 int idle = 0;
                 while (idle < 15 && !root.HasExited)          // после паузы держим захват ещё 3 с: песню могут сразу вернуть
                 {
-                    ev.WaitOne(200); if (want) idle = 0; else { idle++; Thread.Sleep(200); }
+                    pull.WaitOne(200); if (want)   // будит плашка, когда ей нужен свежий звук
+                        idle = 0; else { idle++; Thread.Sleep(200); }
                     // Усилитель убавляет Spotify в микшере в тысячу раз, возвращаем уровень
                     float k = Program.Boosting ? 0.5f / Spotify.DuckLevel : 0.5f; uint next;
                     while (cc.GetNextPacketSize(out next) >= 0 && next > 0)
@@ -654,6 +740,8 @@ namespace RaffertyAudio
             finally { live = false; if (cap != null) { cap.Stop(); Marshal.ReleaseComObject(cap); } Marshal.FreeHGlobal(fmt); ev.Dispose(); }
         }
 
+        static readonly float[] Cos = Wave(true), Sin = Wave(false);
+        static float[] Wave(bool cos) { var w = new float[N / 2]; for (int i = 0; i < w.Length; i++) { double a = -2 * Math.PI * i / N; w[i] = (float)(cos ? Math.Cos(a) : Math.Sin(a)); } return w; }
         static float[] Window() { var w = new float[N]; for (int i = 0; i < N; i++) w[i] = (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1))); return w; }
 
         // Уровни полос 0..1. Каждая полоса меряется по своим недавним громким и тихим местам,
@@ -689,15 +777,13 @@ namespace RaffertyAudio
             }
             for (int len = 2; len <= N; len <<= 1)
             {
-                double ang = -2 * Math.PI / len; float wr = (float)Math.Cos(ang), wi = (float)Math.Sin(ang);
                 for (int i = 0; i < N; i += len)
                 {
-                    float cr = 1, ci = 0;
-                    for (int k = 0; k < len / 2; k++)
+                    for (int k = 0, step = N / len; k < len / 2; k++)
                     {
+                        float cr = Cos[k * step], ci = Sin[k * step];
                         int p = i + k, q = p + len / 2; float ur = x[p], ui = y[p], vr = x[q] * cr - y[q] * ci, vi = x[q] * ci + y[q] * cr;
                         x[p] = ur + vr; y[p] = ui + vi; x[q] = ur - vr; y[q] = ui - vi;
-                        float nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
                     }
                 }
             }
@@ -722,11 +808,12 @@ namespace RaffertyAudio
         static readonly ManualResetEvent run = new ManualResetEvent(false); static Thread pump; static int waiting;
         static readonly float[] now5 = new float[5], bar5 = new float[5];
         static readonly int[] Order = { 2, 1, 0, 3, 4 };   // бас посередине
-        static Bitmap plate, text, textHover, frame, cover; static Layer.Canvas canvas; static bool calm;   // calm: кадр уже собран без кнопок, меняются только полоски
+        static Bitmap plate, frame, cover; static Layer.Canvas canvas; static bool calm;   // calm: кадр уже собран без кнопок, меняются только полоски
         static byte[] levels = new byte[0];
         static string title = "", artist = "", key = "";
         static int basePos, baseTick; static bool playing; static double rate = 1;
         static Func<Point> Mouse = delegate { return Control.MousePosition; };
+        static Rectangle area; static int[] under, strip; static readonly int[] drawn = new int[5]; static int beat; static float beatDt;
         static float alpha, hover, press; static bool want, over; static int btn = -1; static Point where;
 
         public static bool On { get { return on; } }
@@ -787,24 +874,24 @@ namespace RaffertyAudio
             }
             watch.Enabled = on;
             // Паузу могли нажать на самой плашке: пока мышь на ней, она не прячется
-            want = on && title.Length > 0 && !(hidePaused && !playing && !over) && !(hideInSpotify && Spotify.IsForeground()) && Spotify.Root() != null;
+            want = on && title.Length > 0 && !(hidePaused && !playing && !over) && !(hideInSpotify && Spotify.IsForeground()) && !Stage.Covered() && Spotify.Root() != null;
             if (!want && alpha <= 0) return;
             if (win == null)
             {
                 win = new Layer(); win.Show();
                 win.Hit = Wake;
                 win.MouseDown += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Click(); };
-                pump = new Thread(Pump) { IsBackground = true, Name = "pill" }; pump.Start();
+                pump = new Thread(Pump, 256 * 1024) { IsBackground = true, Name = "pill" }; pump.Start();
             }
-            var area = Screen.PrimaryScreen.Bounds;
+            area = Screen.PrimaryScreen.Bounds;
             string k = title + "\n" + artist + "\n" + area;
             if (want && k != key)
             {
                 key = k; float s = area.Height / 1080f;
-                foreach (var b in new[] { plate, text, textHover }) if (b != null) b.Dispose();
+                if (plate != null) plate.Dispose();
                 if (canvas != null) canvas.Dispose();
-                plate = Plate(cover, s); text = Text(title, artist, PW - 72 - 68, s); textHover = Text(title, artist, PW - 72 - 128, s);
-                canvas = new Layer.Canvas(plate.Width, plate.Height); frame = canvas.B; calm = false;
+                plate = Plate(cover, s);
+                canvas = new Layer.Canvas(plate.Width, plate.Height); frame = canvas.B; calm = false; under = null;
             }
             Wake();
         }
@@ -837,7 +924,7 @@ namespace RaffertyAudio
             if (!over) return;
             float k = Screen.PrimaryScreen.Bounds.Height / 1080f;
             int b = ButtonAt((Mouse().X - where.X) / k - PM);
-            if (b < 0) return;
+            if (b < 0) { if (Deck.On) Deck.Toggle(); return; }   // щелчок мимо кнопок открывает игровую панель
             btn = b; press = 1;
             if (b == 1) { int now = Pos(); basePos = now; baseTick = Environment.TickCount; playing = !playing; }   // не ждём ответа страницы
             Signals.Push("pill:" + BtnDo[b]);
@@ -849,7 +936,7 @@ namespace RaffertyAudio
         static void Frame()
         {
             float dt = Math.Min(100, (float)clock.Elapsed.TotalMilliseconds); clock.Restart();
-            var area = Screen.PrimaryScreen.Bounds; float k = area.Height / 1080f;
+            float k = area.Height / 1080f, was = alpha;
             alpha = To(alpha, want ? 1 : 0, dt / 260f);
             float e = 1 - (1 - alpha) * (1 - alpha);
             int x = at == "left" ? area.Left + (int)(10 * k) : at == "right" ? area.Right - frame.Width - (int)(10 * k) : area.Left + (area.Width - frame.Width) / 2;
@@ -861,12 +948,12 @@ namespace RaffertyAudio
             over = near && Inside(mx, my);
             btn = over ? ButtonAt(mx) : -1;
             win.SetThrough(!buttons || !want || (near && !over));
-            var cur = btn >= 0 ? Cursors.Hand : Cursors.Default; if (win.Cursor != cur) win.Cursor = cur;
+            var cur = btn >= 0 || (over && Deck.On) ? Cursors.Hand : Cursors.Default; if (win.Cursor != cur) win.Cursor = cur;
             hover = To(hover, over ? 1 : 0, dt / 160f); press = To(press, 0, dt / 220f);
 
             bool rest = Levels(dt / 1000f);
-            Compose(k);
-            win.Draw(canvas, where, (byte)(255 * e));
+            if (calm && hover <= 0 && alpha >= 1 && was >= 1) FastBars(k);
+            else { Compose(k); win.Draw(canvas, where, (byte)(255 * e)); }
 
             // Стоящей плашке не нужен ни один кадр
             bool moves = (alpha > 0 && alpha < 1) || (hover > 0 && hover < 1) || press > 0;
@@ -875,26 +962,29 @@ namespace RaffertyAudio
 
         static void Compose(float k)
         {
+            bool all = !(calm && hover <= 0); float h = hover * hover * (3 - 2 * hover);
             using (var g = Graphics.FromImage(frame))
             {
                 if (calm && hover <= 0) g.SetClip(new Rectangle((int)((PM + PW - 60) * k), (int)((PM + 14) * k), (int)(44 * k), (int)(40 * k)));
                 calm = hover <= 0;
                 g.CompositingMode = CompositingMode.SourceCopy; g.DrawImageUnscaled(plate, 0, 0);
                 g.CompositingMode = CompositingMode.SourceOver; g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                float h = hover * hover * (3 - 2 * hover);
-                if (h <= 0) g.DrawImageUnscaled(text, 0, 0); else if (h >= 1) g.DrawImageUnscaled(textHover, 0, 0);
-                else { Ink.Blit(g, text, 1 - h, 0, 0); Ink.Blit(g, textHover, h, 0, 0); }
                 if (h < 1) Bars(g, k, 1 - h);
                 if (h > 0) Buttons(g, k, h);
                 g.Flush(FlushIntention.Sync);
             }
+            if (!all) return;
+            float w = (PW - 72 - (h > 0.35f ? 128 : 68)) * k, x = (PM + 72) * k, y = PM * k;
+            Crisp.Draw(canvas, title, 15 * k, true, Color.FromArgb(255, 242, 245, 250), new RectangleF(x, y + (artist.Length > 0 ? 12 : 22) * k, w, 24 * k), 0, false);
+            Crisp.Draw(canvas, artist, 13 * k, false, Color.FromArgb(158, 242, 245, 250), new RectangleF(x, y + 34 * k, w, 20 * k), 0, false);
         }
 
         // Куда полоскам прийти и плавный ход туда: вверх быстро, вниз мягче. true — все улеглись
         static bool Levels(float dt)
         {
             Ears.Listen(want && playing);
-            if (playing && Ears.Live) Ears.Read(now5, dt);
+            // Звук слушаем через кадр, а полоски плавно идут к новым уровням в каждом
+            if (playing && Ears.Live) { beatDt += dt; if ((++beat & 1) != 0) Ears.Pull(); else { Ears.Read(now5, beatDt); beatDt = 0; } }
             else
             {
                 float f = Pos() / 1000f * LevelRate; int i = Math.Max(0, (int)f), n = levels.Length / 5; float t = f - i;
@@ -907,6 +997,42 @@ namespace RaffertyAudio
                 if (bar5[b] > 0.004f) rest = false; else if (now5[b] <= 0) bar5[b] = 0;
             }
             return rest;
+        }
+
+        // Почти всегда меняются только полоски. Их пять, поэтому точки считаем сами, без GDI+,
+        // и отдаём Windows один маленький прямоугольник. Не сдвинулись — кадра нет совсем
+        static void FastBars(float k)
+        {
+            var box = new Rectangle((int)((PM + PW - 60) * k), (int)((PM + 14) * k), (int)(44 * k), (int)(40 * k)); int w = box.Width, h = box.Height;
+            bool same = under != null;
+            for (int b = 0; b < 5; b++) { int q = (int)((4.5f + 29.5f * bar5[Order[b]]) * k * 8); if (q != drawn[b]) { drawn[b] = q; same = false; } }
+            if (same) return;
+            if (under == null || under.Length != w * h)
+            {
+                under = new int[w * h]; strip = new int[w * h];
+                var d = plate.LockBits(box, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                try { for (int y = 0; y < h; y++) Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), under, y * w, w); } finally { plate.UnlockBits(d); }
+            }
+            Array.Copy(under, strip, strip.Length);
+            float r = 1.9f * k, my = (PM + PH / 2) * k - box.Y;
+            for (int b = 0; b < 5; b++)
+            {
+                float cx = (PM + PW - 57 + b * 7.4f) * k + r - box.X, half = Math.Max(0, drawn[b] / 16f - r);
+                int x0 = Math.Max(0, (int)(cx - r - 1)), x1 = Math.Min(w - 1, (int)(cx + r + 1)), y0 = Math.Max(0, (int)(my - half - r - 1)), y1 = Math.Min(h - 1, (int)(my + half + r + 1));
+                for (int y = y0; y <= y1; y++)
+                {
+                    float dy = Math.Max(0, Math.Abs(y + 0.5f - my) - half);
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float dx = x + 0.5f - cx, a = r + 0.5f - (float)Math.Sqrt(dx * dx + dy * dy);
+                        if (a <= 0) continue; if (a > 1) a = 1; a *= 236 / 255f;
+                        int o = strip[y * w + x], R = (int)(242 * a + ((o >> 16) & 255) * (1 - a)), G = (int)(245 * a + ((o >> 8) & 255) * (1 - a)), B = (int)(250 * a + (o & 255) * (1 - a));
+                        strip[y * w + x] = unchecked((int)0xFF000000) | R << 16 | G << 8 | B;
+                    }
+                }
+            }
+            for (int y = 0; y < h; y++) Marshal.Copy(strip, y * w, new IntPtr(canvas.Bits.ToInt64() + ((long)(box.Y + y) * canvas.B.Width + box.X) * 4), w);
+            win.DrawPart(canvas, box);
         }
 
         static void Bars(Graphics g, float k, float a)
@@ -962,7 +1088,7 @@ namespace RaffertyAudio
                     using (var br = new SolidBrush(Color.FromArgb(5, 0, 0, 0))) g.FillPath(br, p);
                 using (var p = Ink.Round(box, box.Height / 2))
                 {
-                    using (var br = new LinearGradientBrush(box, Color.FromArgb(246, 35, 31, 38), Color.FromArgb(246, 28, 26, 32), 90f)) g.FillPath(br, p);
+                    using (var br = new LinearGradientBrush(box, Color.FromArgb(255, 35, 31, 38), Color.FromArgb(255, 28, 26, 32), 90f)) g.FillPath(br, p);
                     using (var br = new LinearGradientBrush(box, Color.White, Color.White, 12f))
                     {
                         br.InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(105, 255, 255, 255), Color.FromArgb(28, 255, 255, 255), Color.FromArgb(62, 255, 255, 255) }, Positions = new[] { 0f, 0.45f, 1f } };
@@ -977,24 +1103,6 @@ namespace RaffertyAudio
                         br.TranslateTransform(c.X, c.Y); br.ScaleTransform(c.Width / art.Width, c.Height / art.Height);
                         g.FillEllipse(br, c);
                     }
-            }
-            return bmp;
-        }
-
-        static Bitmap Text(string t, string a, float width, float k)
-        {
-            var bmp = Blank(k); float x = (PM + 72) * k, y = PM * k, w = width * k;
-            using (var g = Ink.Open(bmp))
-            using (var fam = Ink.Family("Segoe UI"))
-            using (var f1 = new Font(fam, 15 * k, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var f2 = new Font(fam, 12.5f * k, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var fmt = new StringFormat(StringFormat.GenericTypographic) { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.LineLimit, LineAlignment = StringAlignment.Center })
-            using (var b1 = new SolidBrush(Color.FromArgb(255, 242, 245, 250)))
-            using (var b2 = new SolidBrush(Color.FromArgb(158, 242, 245, 250)))
-            {
-                g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                g.DrawString(t, f1, b1, new RectangleF(x, y + (a.Length > 0 ? 12 : 22) * k, w, 24 * k), fmt);
-                if (a.Length > 0) g.DrawString(a, f2, b2, new RectangleF(x, y + 34 * k, w, 20 * k), fmt);
             }
             return bmp;
         }

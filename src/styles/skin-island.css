@@ -4,6 +4,8 @@ html[data-raf-skin="island"] body::before {
   background: #15131c center / cover no-repeat;
   transform: translateZ(0);
 }
+#raf-art { display: none; }
+html[data-raf-skin="island"]:not([data-raf-wall]) #raf-art { display: block; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: center / cover no-repeat; transform: translateZ(0); }
 /* Картинку фона ставит themes.paintArt: размытие считается один раз на песню, а не в каждом кадре */
 html[data-raf-skin="island"] #main { position: relative; z-index: 0; background: transparent !important; }
 html[data-raf-skin="island"] [data-testid="root"] > div:first-child { background: transparent; --panel-gap: 10px !important; }

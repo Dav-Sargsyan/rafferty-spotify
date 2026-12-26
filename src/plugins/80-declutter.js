@@ -41,12 +41,12 @@ plugins.define({
     ctx.onStop(() => remove && remove());
 
     // Фильтры-«чипсы» по тексту: главная и библиотека
-    const WORDS = new Set(["podcasts", "audiobooks", "podcasts & shows", "подкасты", "аудиокниги", "подкасты и шоу"]);
+    const WORDS = /^(podcasts|audiobooks|podcasts & shows|подкасты|аудиокниги|подкасты и шоу)$/;   // слова самого Spotify, на обоих языках
     const hideChips = () => {
       const on = ctx.get("podcasts");
       for (const b of document.querySelectorAll('[role="listbox"] button, [role="tablist"] button, [data-testid="home-chips-row"] button, [aria-label] > button[role="checkbox"], button[role="checkbox"]')) {
         const t = (b.textContent || "").trim().toLowerCase();
-        if (!WORDS.has(t)) continue;
+        if (!WORDS.test(t)) continue;
         const item = b.closest('[role="presentation"], [role="option"], [role="listitem"]') || b;
         item.classList.toggle("raf-hidden", on);
       }

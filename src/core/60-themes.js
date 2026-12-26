@@ -196,10 +196,13 @@ const clearPlates = (root, box, depth = 0) => {
 let artSize = null, artBox = null;
 const ART_BARS = ['#main-view [data-testid="topbar"] > div:first-child', "#Desktop_PanelContainer_Id [data-npv-root] > div:first-child"];
 const seatArt = () => {
-  if (!artSize || document.documentElement.dataset.rafSkin !== "island") return;
+  const on = artSize && document.documentElement.dataset.rafSkin === "island" && !document.documentElement.hasAttribute("data-raf-wall");
+  if (!on) { for (const s of ART_BARS) { const el = document.querySelector(s); if (el) el.style.removeProperty("background-image"); } return; }
   const k = Math.max(innerWidth / artSize[0], innerHeight / artSize[1]), w = artSize[0] * k, hh = artSize[1] * k;
   const bars = ART_BARS.map((s) => document.querySelector(s)).filter(Boolean), at = bars.map((el) => el.getBoundingClientRect());
   bars.forEach((el, i) => {
+    // У панели поверх картинки то же стекло, что у неё самой
+    el.style.setProperty("background-image", (el.closest("#Desktop_PanelContainer_Id") ? "linear-gradient(rgba(255,255,255,.07),rgba(255,255,255,.07))," : "") + `url("${artBlob}")`, "important");
     el.style.setProperty("--art-size", `${w.toFixed(1)}px ${hh.toFixed(1)}px`);
     el.style.setProperty("--art-at", `${((innerWidth - w) / 2 - at[i].left).toFixed(1)}px ${((innerHeight - hh) / 2 - at[i].top).toFixed(1)}px`);
   });
@@ -227,7 +230,7 @@ const plateWatch = (sel) => R.watch(sel, (el) => {
 });
 plateWatch("#main-view main");
 plateWatch("#Desktop_PanelContainer_Id");
-themes.on("change", () => { for (const k in plates) plates[k] = null; });
+themes.on("change", () => { for (const k in plates) plates[k] = null; seatArt(); });
 
 if (DEV) {
   // Какие слои Spotify закрывают фон приложения: на секунду включаем градиент и смотрим, что над ним
@@ -267,22 +270,29 @@ themes.setWallCover = (url) => {
 
 // Фон «Острова»: обложка, размытая один раз в маленьком canvas. Живой CSS-фильтр на весь экран
 // пересчитывался бы видеокартой в каждом кадре прокрутки.
-let artUrl = null;
-themes.paintArt = () => {
-  const url = wallCover;
+// Картинку раскодирует и сжимает браузер в фоне, а ставим её прямо на элементы: новая таблица стилей
+// на каждую песню заставляла бы пересчитывать страницу.
+let artUrl = null, artEl = null, artBlob = "", artRun = 0;
+themes.paintArt = async () => {
+  const url = wallCover, my = ++artRun;
   if (!url || url === artUrl || document.documentElement.dataset.rafSkin !== "island" || themes.look().bgMode !== "theme") return;
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.onload = () => {
-    if (url !== wallCover) return;
-    artUrl = url;
-    const c = h("canvas", { width: 192, height: 120 });
-    const g = c.getContext("2d");
+  try {
+    const pic = await createImageBitmap(await (await fetch(url)).blob(), { resizeWidth: 110, resizeHeight: 110, resizeQuality: "medium" });
+    if (my !== artRun) return pic.close();
+    const c = new OffscreenCanvas(192, 120), g = c.getContext("2d", { willReadFrequently: true });
     g.filter = "blur(6.5px) saturate(1.6) brightness(0.5)";
-    g.drawImage(img, -14, -50, 220, 220);
-    try { const art = c.toDataURL(); artSize = [c.width, c.height]; seatArt(); addStyle("wall-art", `html[data-raf-skin="island"]:not([data-raf-wall]) body::before,html[data-raf-skin="island"]:not([data-raf-wall]) #main-view [data-testid="topbar"]>div:first-child{background-image:url("${art}")!important}html[data-raf-skin="island"]:not([data-raf-wall]) #Desktop_PanelContainer_Id [data-npv-root]>div:first-child{background-image:linear-gradient(rgba(255,255,255,.07),rgba(255,255,255,.07)),url("${art}")!important}`); } catch {}
-  };
-  img.src = url;
+    g.drawImage(pic, -14, -50, 220, 220); pic.close();
+    const next = URL.createObjectURL(await c.convertToBlob({ type: "image/webp", quality: 0.92 })), ready = new Image();
+    ready.src = next; await ready.decode();   // меняем, когда картинка готова: без чёрного кадра между песнями
+    if (my !== artRun) return URL.revokeObjectURL(next);
+    const old = artBlob;
+    artUrl = url; artBlob = next; artSize = [192, 120];
+    if (!artEl) artEl = h("div", { id: "raf-art", "aria-hidden": "true" });
+    if (!artEl.isConnected) document.body.prepend(artEl);
+    artEl.style.backgroundImage = `url("${next}")`;
+    seatArt();
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 3000);
+  } catch (e) { warn("фон «Острова»", e); }
 };
 
 // Метки для тем: по ним стили находят панель плеера и правую панель без дорогих :has()

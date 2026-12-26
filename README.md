@@ -85,6 +85,7 @@ Change the font, background, size and layout right on top of the text: click wha
 <table>
   <tr><td><b>New releases and discography</b></td><td>Everything new from your artists on one page, and all releases by year for every artist</td></tr>
   <tr><td><b>Lyrics over windows</b></td><td>The current line stays visible above your browser or a windowed game and never blocks the mouse</td></tr>
+  <tr><td><b>Game panel</b></td><td>Press Alt + X over a game to search, pick a song from the queue or playlists and change the volume. Esc takes you back. Works with windowed and borderless games</td></tr>
   <tr><td><b>Song bar</b></td><td>Cover and title at the top of the screen, above all windows. Point the mouse at it for back, pause and next</td></tr>
   <tr><td><b>Game controls</b></td><td>Like, next song and volume from the keyboard, even when Spotify is minimized</td></tr>
   <tr><td><b>Sound for your headphones</b></td><td>Corrects the sound of your model using measurements of more than 6000 headphones</td></tr>

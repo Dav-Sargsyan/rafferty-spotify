@@ -9,6 +9,7 @@ plugins.define({
   id: "sound-booster",
   name: "Sound Booster",
   category: "sound",
+  core: true,
   icon: "volume",
   tags: ["громкость", "усилитель", "boost"],
   description: "Поднимает громкость выше обычного максимума, до 400%, и не даёт звуку хрипеть. Усиление меняется кнопкой с процентами рядом с громкостью.",

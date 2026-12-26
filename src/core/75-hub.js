@@ -107,7 +107,7 @@ hub.render = () => {
   const keep = old && same ? old.scrollTop : 0;
   hub.shown = hub.tab;
   hub.nav.querySelectorAll("[data-tab]").forEach((b) => { const on = b.dataset.tab === hub.tab; b.classList.toggle("is-active", on); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
-  const page = { market: () => pagePlugins("market"), lists: () => pagePlugins("lists"), themes: pageThemes, sound: () => pluginPage("equalizer", "Эквалайзер выключен. Он работает через аудиомодуль Rafferty, как Sound Booster.", "Включить эквалайзер", "volume"), stats: pageStats, settings: pageSettings, status: pageStatus }[hub.tab]();
+  const page = { market: () => pagePlugins("market"), lists: () => pagePlugins("lists"), themes: pageThemes, sound: () => pluginPage("equalizer"), stats: () => pluginPage("stats"), settings: pageSettings, status: pageStatus }[hub.tab]();
   hub.body.replaceChildren(["market", "lists"].includes(hub.tab) ? page : h("main", { class: "raf-hub-scroll" }, page));
   hub.body.classList.toggle("is-fresh", !same);
   const now = scroller();
@@ -125,18 +125,17 @@ hub.placeThumbs = () => {
 };
 
 // ---------- Вкладка с панелью плагина (статистика, эквалайзер) ----------
-function pluginPage(id, offText, btnText, ic) {
+function pluginPage(id) {
   const p = plugins.get(id);
   if (p && p.status === "running" && p.def.panel) {
     try { return h("div", { class: "raf-page" }, p.def.panel(p.ctx)); }
     catch (e) { return h("div", { class: "raf-page" }, h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message)); }
   }
   return h("div", { class: "raf-page" }, h("section", { class: "raf-section" },
-    h("div", { class: "raf-setting-hint" }, offText),
+    h("div", { class: "raf-setting-hint" }, p && p.status === "error" ? statusText(p) : "Ещё запускается"),
     h("div", { class: "raf-row", style: { marginTop: "12px" } },
-      ui.button(btnText, async () => { await plugins.setEnabled(id, true); hub.render(); }, { kind: "primary", iconName: ic }))));
+      ui.button("Запустить ещё раз", async () => { await plugins.restart(id); hub.render(); }, { kind: "primary" }))));
 }
-const pageStats = () => pluginPage("stats", "Плагин «Статистика» выключен. Он считает прослушивания только у вас на компьютере.", "Включить статистику", "chart");
 
 const statusText = (p) =>
   p.status === "running" ? `Работает, ${p.cpuMs ?? 0} мс` : p.status === "error" ? `Ошибка: ${p.error}` : "Выключен";
@@ -159,8 +158,18 @@ hub.refreshStatuses = () => {
 };
 
 // ---------- Плагины: слева список, справа выбранный плагин ----------
-// Плагины, у которых в меню своя вкладка
-const PLUGIN_TAB = { equalizer: ["sound", "Открыть эквалайзер"], stats: ["stats", "Открыть статистику"] };
+// Встроенные плагины: у этих своя вкладка, у остальных настройки открываются окном
+const CORE_TAB = { equalizer: "sound", stats: "stats", style: "themes" };
+const isCore = (p) => !!p && p.def.core && !p.user;
+const settingRows = (p) => { const l = (p.def.settings || []).filter((s) => !s.hidden); return l.length ? h("div", { class: "raf-group" }, l.map((s) => ui.settingRow(p.ctx, s))) : null; };
+const openCore = (p) => R.sheet({ title: p.def.name, narrow: true, build: (body) => {
+  const box = h("div", { class: "raf-stack" }, ui.note(p.def.description));
+  body.append(box);
+  if (p.status !== "running") return box.append(ui.note(p.status === "error" ? statusText(p) : "Ещё запускается"));
+  if (p.def.panel) box.append(p.def.panel(p.ctx));
+  const rows = settingRows(p);
+  if (rows) box.append(rows);
+} });
 
 let selectedPlugin = null;
 const lastPlugin = {};   // что было открыто на каждой вкладке
@@ -189,19 +198,15 @@ function inspector(id) {
   const p = plugins.get(id);
   if (!p) return [];
   const d = p.def;
-  const tab = PLUGIN_TAB[d.id];
-  const shown = (d.settings || []).filter((s) => !s.hidden);
   const on = p.status === "running";
   let panel = null;
-  if (d.panel && !tab && on) {
+  if (d.panel && on) {
     try { panel = d.panel(p.ctx); } catch (e) { panel = h("div", { class: "raf-setting-hint" }, "Панель не загрузилась: " + e.message); }
   }
-  const rows = shown.length ? h("div", { class: "raf-group" }, shown.map((s) => ui.settingRow(p.ctx, s))) : null;
   return [
     h("div", { class: "raf-detail-head" }, h("div", { class: "raf-detail-title" }, h("h1", null, d.name), pluginSwitch(p)), h("p", null, d.description || "")),
     p.status === "error" ? h("p", { class: "raf-detail-error" }, statusText(p)) : null,
-    tab && on ? h("div", null, ui.button(tab[1], () => { hub.tab = tab[0]; hub.render(); }, { kind: "primary" })) : null,
-    on ? rows : null,
+    on ? settingRows(p) : null,
     panel,
     p.user ? h("div", null, ui.button("Удалить плагин", () => { plugins.removeUser(p.user); selectedPlugin = null; hub.render(); }, { iconName: "trash", kind: "danger" })) : null,
   ];
@@ -217,6 +222,8 @@ hub.paintInspector = () => {
   box.scrollTop = keep;
 };
 hub.selectPlugin = (id) => {
+  const core = plugins.get(id);
+  if (isCore(core)) return CORE_TAB[id] ? hub.open(CORE_TAB[id]) : openCore(core);
   const page = pageOf(id);
   if (!hub.el || hub.tab !== page) { lastPlugin[page] = id; return hub.open(page); }
   if (selectedPlugin === id) return;
@@ -228,7 +235,7 @@ hub.selectPlugin = (id) => {
 
 // Одна и та же страница для «Плагинов» и «Плейлистов»: на второй только то, что работает с плейлистами
 function pagePlugins(page) {
-  const all = plugins.list().filter((p) => !p.def.hiddenInMarket && pageOf(p.def.id) === page);
+  const all = plugins.list().filter((p) => !p.def.hiddenInMarket && !isCore(p) && pageOf(p.def.id) === page);
   selectedPlugin = lastPlugin[page];
   if (selectedPlugin === "+" ? page !== "market" : !all.some((p) => p.def.id === selectedPlugin)) selectedPlugin = all[0] && all[0].def.id;
   const group = (p) => (p.user ? "user" : ["sound", "look"].includes(p.def.category) ? p.def.category : "tools");
@@ -430,6 +437,7 @@ function pageThemes() {
     h("section", { class: "raf-section" }, h("h2", null, "Своя тема"), customRow),
     h("section", { class: "raf-section" }, h("h2", null, "Фон и шрифт"), bgSection),
     h("section", { class: "raf-section" }, h("h2", null, "Динамика"), coverRow, pageRow),
+    h("section", { class: "raf-section" }, h("h2", null, "Оформление"), plugins.get("style").def.settings.map((s) => ui.settingRow(plugins.get("style").ctx, s))),
     cssSection,
     shareSection);
 }
@@ -470,6 +478,8 @@ function pageSettings() {
       })),
       row("Каталог плагинов", "Адрес JSON-каталога сообщества: появится во вкладке «Плагины»", catalog)),
     updatesSection(row),
+    h("section", { class: "raf-section" }, h("h2", null, "Тексты и плашка"),
+      ["lyrics", "overlay", "pill"].map((id) => plugins.get(id)).filter(Boolean).map((p) => row(p.def.name, null, ui.button("Настроить", () => openCore(p))))),
     h("section", { class: "raf-section" }, h("h2", null, "Горячие клавиши"),
       h("p", { class: "raf-muted" }, "Нажмите на сочетание и задайте новое. Backspace — отключить, Esc — отмена."),
       hotkeysBox(),

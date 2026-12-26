@@ -64,6 +64,7 @@ const ICONS = {
   metronome: '<path d="M8.500 3h7l3.500 18H5z"/><path d="M12 15l6-9M6 16h12"/>',
   skip: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
   headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/>',
+  gamepad: '<path d="M7.500 7h9a5 5 0 0 1 4.900 4.100l.6 3.700a2.700 2.700 0 0 1-4.700 2.200L15.500 15h-7l-1.800 2a2.700 2.700 0 0 1-4.700-2.200l.6-3.700A5 5 0 0 1 7.500 7z"/><path d="M8.300 9.800v3M6.800 11.300h3M15.200 10.200h.01M17 12.200h.01"/>',
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
   scissors: '<circle cx="6" cy="6.5" r="2.8"/><circle cx="6" cy="17.5" r="2.8"/><path d="M8.3 8.100L20 17M8.3 15.900L20 7"/>',
   list: '<path d="M4 6h10M4 12h10M4 18h6"/><path d="M18 8l.9 2.6 2.6.9-2.6.9L18 15l-.9-2.6-2.6-.9 2.6-.9z"/>',

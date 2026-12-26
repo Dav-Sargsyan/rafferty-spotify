@@ -21,12 +21,15 @@ watch('[data-testid="control-button-queue"]', () => { if (overlayBtn.isConnected
 plugins.on("change", paintPillBtn);
 paintPillBtn();
 
+// Окна модуля рисует Windows, цветных смайликов там нет: они выходят чёрно-белыми и налезают друг на друга
+const plainText = (t) => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.replace(/(?![©®™])\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3]/gu, "").replace(/\s+/g, " ").trim() || s; };
+
 plugins.define({
   id: "pill",
   name: "Плашка с песней",
   category: "look",
+  core: true,
   icon: "pill",
-  enabledByDefault: false,
   tags: ["оверлей", "игра", "остров", "пауза"],
   description: "Вверху экрана поверх всех окон видно, что играет. Наведите мышь, и появятся кнопки: назад, пауза, вперёд. В играх видна, если игра идёт в окне или в окне без рамки.",
   settings: [
@@ -38,7 +41,7 @@ plugins.define({
 
   start(ctx) {
     const KEYS = ["at", "buttons", "paused", "inspotify"];
-    let shown = ctx.get("shown") !== false, run = 0, chain = Promise.resolve(), online = null, paint = () => {};
+    let shown = plugins.coreShown(ctx), run = 0, chain = Promise.resolve(), online = null, paint = () => {};
     const send = (path, body) => (chain = chain.then(async () => {
       try { online = typeof (await link.call(path, body)).pill === "boolean"; } catch { online = false; }
       paint();
@@ -60,7 +63,7 @@ plugins.define({
       const my = ++run, item = player.item();
       if (!shown) return;
       if (!item || player.isAd(player.state)) return send("/pill/song", "\n\n\n");
-      const url = R.imageUrl(item, "large") || R.imageUrl(item, "small"), one = (t) => String(t || "").replace(/\s+/g, " ");
+      const url = R.imageUrl(item, "large") || R.imageUrl(item, "small"), one = plainText;
       const [art, a] = await Promise.all([url ? cover64(url).catch(() => "") : "", getAnalysis(item).catch(() => null)]);
       if (my !== run) return;
       let lv = "";

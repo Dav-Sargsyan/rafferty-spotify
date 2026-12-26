@@ -137,6 +137,7 @@ plugins.define({
   id: "lyrics",
   name: "Тексты на весь экран",
   category: "look",
+  core: true,
   icon: "mic",
   tags: ["тексты", "синхронизация", "LRCLIB"],
   description: "Текст песни на весь экран. Строки подсвечиваются вместе с голосом, клик по строке перематывает к ней. Шрифт, фон и расположение настраиваются прямо в окне текста.",
@@ -943,12 +944,12 @@ plugins.define({
       els.cur.textContent = fmtTime(p);
       els.playBtn.replaceChildren(icon(s && s.isPaused ? "play" : "pause", 26));
       root.classList.toggle("is-paused", !!(s && s.isPaused));
-      paintMode(els.shuffle, s && (s.shuffle || s.smartShuffle), s && s.smartShuffle ? "Умное перемешивание" : "Перемешивание", "shuffle");
+      paintMode(els.shuffle, player.shuffleMode(s), player.shuffleMode(s) === "smart" ? "Умное перемешивание" : "Перемешивание", "shuffle");
       paintMode(els.repeat, s && s.repeat, s && s.repeat === 2 ? "Повтор песни" : "Повтор", "repeat");
       els.repeat.classList.toggle("is-one", !!(s && s.repeat === 2));
       if (!stage.on()) return;
       for (const m of stage.modes) {
-        paintMode(m.shuffle, s && (s.shuffle || s.smartShuffle), s && s.smartShuffle ? "Умное перемешивание" : "Перемешивание", "shuffle");
+        paintMode(m.shuffle, player.shuffleMode(s), player.shuffleMode(s) === "smart" ? "Умное перемешивание" : "Перемешивание", "shuffle");
         paintMode(m.repeat, s && s.repeat, s && s.repeat === 2 ? "Повтор песни" : "Повтор", "repeat");
         m.repeat.classList.toggle("is-one", !!(s && s.repeat === 2));
       }
