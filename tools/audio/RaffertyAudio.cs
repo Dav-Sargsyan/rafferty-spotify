@@ -1140,7 +1140,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "19";
+        public const string Version = "20";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();

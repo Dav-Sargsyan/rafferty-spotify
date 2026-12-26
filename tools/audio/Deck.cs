@@ -117,12 +117,12 @@ namespace RaffertyAudio
             foreach (string raw in body.Split('\n'))
             {
                 string[] p = raw.TrimEnd('\r').Split('\t');
-                if (p.Length < 3 || l.Count >= 100) continue;
+                if (p.Length < 3 || l.Count >= (v == "tracks" ? 2001 : 100)) continue;
                 string[] q = p[0].Split(' '); l.Add(new Row { Key = p[0], Uri = q.Length > 1 ? q[1] : q[0], Title = Cut(p[1], 200), Sub = Cut(p[2], 200) });
             }
             Stage.Do(delegate
             {
-                if (v == "find" && id != ask) return;   // уже ищут другое
+                if ((v == "find" || v == "tracks") && id != ask) return;   // уже смотрят другое
                 var page = Of(v); bool here = open && v == Here(), first = !page.Ready || waiting;
                 string chosen = here && sel < page.Rows.Count && !first ? page.Rows[sel].Key : null;
                 // Обложки, которые уже есть, переезжают в новый список
@@ -155,14 +155,16 @@ namespace RaffertyAudio
         {
             var l = Of(v).Rows; var s = new StringBuilder();
             for (int i = from; i < Math.Min(l.Count, from + Seen + 5); i++) if (l[i].Pic == null && !l[i].Asked) { l[i].Asked = true; s.Append(' ').Append(l[i].Uri); }
+            // Плейлист бывает на тысячи песен: обложки, от которых ушли далеко, не держим
+            if (v == "tracks") for (int i = 0; i < l.Count; i++) if (l[i].Pic != null && (i < from - 25 || i > from + 35)) { l[i].Pic.Dispose(); l[i].Pic = null; l[i].Asked = false; }
             if (s.Length > 0) Signals.Push("deck:need:" + v + ":" + s.ToString(1, s.Length - 1));
         }
         // Панель закрыта: оставляем только то, что понадобится в первую секунду
         static void Trim()
         {
             foreach (var p in pages)
-                for (int i = p.Key == "find" ? 0 : Seen + 1; i < p.Value.Rows.Count; i++) { var r = p.Value.Rows[i]; r.Asked = false; if (r.Pic != null) { r.Pic.Dispose(); r.Pic = null; } }
-            if (pages.ContainsKey("find")) pages.Remove("find");
+                for (int i = p.Key == "find" || p.Key == "tracks" ? 0 : Seen + 1; i < p.Value.Rows.Count; i++) { var r = p.Value.Rows[i]; r.Asked = false; if (r.Pic != null) { r.Pic.Dispose(); r.Pic = null; } }
+            pages.Remove("find"); pages.Remove("tracks");
         }
 
         // ---------- Открыть и закрыть ----------
@@ -239,20 +241,35 @@ namespace RaffertyAudio
         static void Put() { if (canvas != null) win.Draw(canvas, new Point(where.X, where.Y + (int)((1 - alpha) * 12 * k)), (byte)(255 * alpha)); }
 
         // ---------- Что показать в списке ----------
-        static readonly string[] Views = { "next", "lists", "liked", "find" }, Tabs = { "next", "lists", "liked" };
+        static readonly string[] Views = { "next", "lists", "liked", "find", "tracks" }, Tabs = { "next", "lists", "liked" };
         static void Look()
         {
             ask++; note = ""; string v = Here(); waiting = v == "find" || !Of(v).Ready; sel = top = 0;
             if (!Ready()) { waiting = false; note = Lang.T("Open Spotify, the panel gets songs from it", "Откройте Spotify: песни панель берёт у него"); Paint(); return; }
-            Signals.Push("deck:view:" + ask + ":" + v + ":" + (v == "find" ? query.Trim() : ""));
+            Signals.Push("deck:view:" + ask + ":" + v + ":" + (v == "find" ? query.Trim() : v == "tracks" ? inside : ""));
         }
-        static void Tab(string v) { eager = false; view = v; query = ""; typing.Stop(); Look(); Paint(); }
+        static void Tab(string v)
+        {
+            bool back = view == "tracks" && v == "lists"; eager = false; view = v; query = ""; typing.Stop(); Look();
+            if (back) { sel = Math.Max(0, Math.Min(listSel, rows.Count - 1)); top = Math.Max(0, Math.Min(listTop, rows.Count - Seen)); }
+            Paint();
+        }
+
+        // Плейлист открывается прямо в панели. Назад — вкладка «Плейлисты», Backspace или стрелка влево
+        static string inside = ""; static int listSel, listTop;
+        static void Enter(Row r)
+        {
+            listSel = sel; listTop = top; inside = r.Uri; view = "tracks";
+            Page old; if (pages.TryGetValue("tracks", out old)) { foreach (var x in old.Rows) if (x.Pic != null) x.Pic.Dispose(); pages.Remove("tracks"); }
+            Of("tracks").Head = r.Title; hover = ""; Look(); Paint();
+        }
 
         // Панель остаётся открытой: можно сразу выбрать другую. Закрывают её Esc, крестик или та же клавиша
         static void Go(int i)
         {
             if (i < 0 || i >= rows.Count) return;
-            sel = i; Signals.Push("deck:go:" + rows[i].Key); Paint();
+            sel = i; if (Here() == "lists" && rows[i].Key.StartsWith("list ")) { Enter(rows[i]); return; }
+            Signals.Push("deck:go:" + rows[i].Key); Paint();
         }
 
         // ---------- Клавиатура ----------
@@ -266,11 +283,12 @@ namespace RaffertyAudio
             if (c == Keys.Up || c == Keys.Down) { Pick(sel + (c == Keys.Up ? -1 : 1)); return true; }
             if (c == Keys.PageUp || c == Keys.PageDown) { Pick(sel + (c == Keys.PageUp ? -Seen : Seen)); return true; }
             if (c == Keys.Enter) { if (typing.Enabled) { typing.Stop(); Look(); } if (waiting) eager = true; else Go(sel); return true; }
-            if (c == Keys.Tab) { int i = Array.IndexOf(Tabs, view); Tab(Tabs[(i + ((key & Keys.Shift) != 0 ? 2 : 1)) % 3]); return true; }
+            if (c == Keys.Tab) { int i = view == "tracks" ? 1 : Array.IndexOf(Tabs, view); Tab(Tabs[(i + ((key & Keys.Shift) != 0 ? 2 : 1)) % 3]); return true; }
             if (ctrl && c == Keys.Left) { Signals.Push("deck:prev"); return true; }
             if (ctrl && c == Keys.Right) { Signals.Push("deck:next"); return true; }
             if (ctrl && c == Keys.Space) { PlayPause(); return true; }
-            if (c == Keys.Back) { if (query.Length > 0) { query = ctrl ? "" : query.Substring(0, query.Length - 1); Typed(); } return true; }
+            if (c == Keys.Back) { if (query.Length > 0) { query = ctrl ? "" : query.Substring(0, query.Length - 1); Typed(); } else if (view == "tracks") Tab("lists"); return true; }
+            if (c == Keys.Left && !ctrl && view == "tracks" && query.Length == 0) { Tab("lists"); return true; }
             if (ctrl && c == Keys.V) { try { query = Cut(query + Clipboard.GetText().Replace('\n', ' ').Replace('\r', ' '), 80); Typed(); } catch { } return true; }
             return false;
         }
@@ -511,10 +529,10 @@ namespace RaffertyAudio
             }
 
             bool find = Here() == "find"; float cx = LX; var page = Of(Here());
-            string[] names = { Lang.T("Up next", "Дальше"), Lang.T("Playlists", "Плейлисты"), Lang.T("Liked", "Любимые") };
+            bool deep = view == "tracks"; string[] names = { Lang.T("Up next", "Дальше"), (deep ? "‹  " : "") + Lang.T("Playlists", "Плейлисты"), Lang.T("Liked", "Любимые") };
                 for (int i = 0; i < 3; i++)
                 {
-                    float w = Wide(names[i], 14, true) + 28; bool act = !find && view == Tabs[i]; var r = new RectangleF(cx, 86, w, 30);
+                    float w = Wide(names[i], 14, true) + 28; bool act = !find && (view == Tabs[i] || (deep && i == 1)); var r = new RectangleF(cx, 86, w, 30);
                     Plate(g, r, 15, act ? 240 : hover == "tab:" + Tabs[i] ? 46 : 24); Text(g, names[i], 14, true, act ? Color.FromArgb(255, 20, 18, 26) : Ink1, r, StringAlignment.Center);
                     Add(r.X, r.Y, r.Width, r.Height, "tab:" + Tabs[i]); cx += w + 8;
                 }
@@ -536,7 +554,7 @@ namespace RaffertyAudio
                 Add(LX, y, LW - 14, RH, id);
             }
             if (rows.Count > Seen) { float full = RH * Seen, h = Math.Max(36, full * Seen / rows.Count); Plate(g, new RectangleF(LX + LW - 6, LY + (full - h) * top / (rows.Count - Seen), 4, h), 2, 70); }
-            Text(g, Lang.T("↑ ↓ choose    Enter play    Tab next list    Ctrl + ↑ ↓ volume    Esc back to the game", "↑ ↓ выбрать    Enter включить    Tab список    Ctrl + ↑ ↓ громкость    Esc в игру"), 12, false, Color.FromArgb(130, Ink1), new RectangleF(LX, 490, LW, 24), StringAlignment.Near);
+            Text(g, deep && !find ? Lang.T("↑ ↓ choose    Enter play    Backspace all playlists    Esc back to the game", "↑ ↓ выбрать    Enter включить    Backspace все плейлисты    Esc в игру") : Lang.T("↑ ↓ choose    Enter play    Tab next list    Ctrl + ↑ ↓ volume    Esc back to the game", "↑ ↓ выбрать    Enter включить    Tab список    Ctrl + ↑ ↓ громкость    Esc в игру"), 12, false, Color.FromArgb(130, Ink1), new RectangleF(LX, 490, LW, 24), StringAlignment.Near);
         }
     }
 }
