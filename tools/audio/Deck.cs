@@ -51,6 +51,7 @@ namespace RaffertyAudio
         static string view = "next", query = "", note = "", hover = "", drag = "";
         static int ask, sel, top; static bool waiting, eager;   // eager: Enter нажали раньше, чем пришёл ответ
         static string title = "", artist = ""; static bool liked, playing, shuffle; static int repeat, modeAt; static float vol = 0.5f; static int volAt;
+        static int playAt, waitAt; static bool loading;   // loading: Spotify уже включил песню, но она ещё грузится
         static int basePos, baseTick, dur; static double rate = 1;
 
         public static bool On { get { return on; } }
@@ -99,7 +100,13 @@ namespace RaffertyAudio
         {
             if (!on) return;
             int now = Environment.TickCount;
-            Stage.Do(delegate { basePos = pos; baseTick = now; playing = play; rate = speed; dur = length; if (open) Paint(); });
+            Stage.Do(delegate
+            {
+                // Кнопку только что нажали: ответ, отправленный до нажатия, её не переворачивает
+                if (play == playing || now - playAt > 1200) playing = play;
+                bool wait = play && speed == 0; if (wait && !loading) waitAt = now; loading = wait;
+                basePos = pos; baseTick = now; rate = speed; dur = length; if (open) Paint();
+            });
         }
 
         // Строки списка v: ключ («вид адрес uid»), название, подпись. id — на какой вопрос это ответ, 0 — прислали заранее
@@ -275,7 +282,7 @@ namespace RaffertyAudio
             sel = Math.Max(0, Math.Min(rows.Count - 1, i));
             top = Math.Max(sel - Seen + 1, Math.Min(sel, top)); Paint();
         }
-        static void PlayPause() { int p = Pos(); basePos = p; baseTick = Environment.TickCount; playing = !playing; Signals.Push("deck:play"); Paint(); }
+        static void PlayPause() { int p = Pos(); basePos = p; baseTick = Environment.TickCount; playing = !playing; playAt = baseTick; loading = false; Signals.Push("deck:play:" + (playing ? 1 : 0)); Paint(); }
 
         // ---------- Мышь ----------
         static PointF At(int x, int y) { return new PointF(x / k - M, y / k - M); }
@@ -407,7 +414,7 @@ namespace RaffertyAudio
         {
             int p = Pos();
             Slider(g, 28, 396, dur > 0 ? p / (float)dur : 0, "seek");
-            Text(g, Time(p), 12, false, Ink2, new RectangleF(28, 404, 90, 20), StringAlignment.Near);
+            Text(g, playing && loading && Environment.TickCount - waitAt > 700 ? Lang.T("Loading…", "Загрузка…") : Time(p), 12, false, Ink2, new RectangleF(28, 404, 90, 20), StringAlignment.Near);
             Text(g, Time(dur), 12, false, Ink2, new RectangleF(222, 404, 90, 20), StringAlignment.Far);
         }
 

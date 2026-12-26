@@ -1,6 +1,9 @@
 // Игровая панель: клавиша открывает её поверх игры, в ней поиск, очередь, плейлисты и громкость.
 // Окно рисует аудиомодуль (tools/audio/Deck.cs), страница отвечает на его вопросы, и только пока оно открыто.
 
+// После перехода на паузе Spotify так и остаётся на паузе. Сначала ждём саму песню: раньше ответ был бы про прошлую
+const startSong = async (uri) => { await until(() => { const it = player.item(); return it && it.uri === uri; }, 1500); if (player.state && player.state.isPaused) await player.setPlaying(true); };
+
 // Включить песню прямо сейчас, не сбивая того, что играет: вставляем её следующей и сразу переходим к ней.
 // После неё продолжатся те же альбом, плейлист или волна.
 player.playNow = async (uri) => {
@@ -13,7 +16,7 @@ player.playNow = async (uri) => {
     // Если очередь в этот миг поменялась, Spotify молча отклоняет вставку: ждём песню и пробуем снова
     let mine = null;
     await until(async () => { const n = (await api.getQueue()) || {}; mine = [...(n.queued || []), ...(n.nextUp || [])].slice(0, 3).find((x) => x && x.uri === uri) || null; return !!mine; }, 900);
-    if (mine) { await api.skipToNext({ uri, uid: mine.uid || null }); if (player.state && player.state.isPaused) await api.resume(); return; }
+    if (mine) { await api.skipToNext({ uri, uid: mine.uid || null }); return startSong(uri); }
   }
   return api.play({ uri }, {}, {});
 };
@@ -85,7 +88,7 @@ plugins.define({
     };
     const sync = () => {
       const s = player.state;
-      if (s) send(`/deck/sync?pos=${Math.round(player.position())}&dur=${Math.round(player.duration())}&play=${s.isPaused || s.isBuffering ? 0 : 1}&rate=${s.speed || 1}`);
+      if (s) send(`/deck/sync?pos=${Math.round(player.position())}&dur=${Math.round(player.duration())}&play=${s.isPaused ? 0 : 1}&load=${s.isBuffering ? 1 : 0}&rate=${s.speed || 1}`);
     };
 
     // ---------- Списки ----------
@@ -133,7 +136,7 @@ plugins.define({
       if (key === "wave") return R.wave && R.wave.start();
       const [kind, uri, uid] = key.split(" ");
       if (!/^spotify:(track:\w+|playlist:\w+|user:.+)$/.test(uri || "")) return;
-      if (kind === "skip") { await player.api.skipToNext({ uri, uid: uid || null }); if (player.state && player.state.isPaused) await player.api.resume(); }
+      if (kind === "skip") { await player.api.skipToNext({ uri, uid: uid || null }); await startSong(uri); }
       else if (kind === "list") await player.api.play({ uri }, {}, {});
       else await player.playNow(uri);
     };
@@ -145,7 +148,7 @@ plugins.define({
     const DO = {
       open: () => { st.open = true; now(); },
       close: () => { st.open = false; asked = 0; },
-      prev: () => player.prev(), next: () => player.next(), play: () => player.toggle(), shuffle: () => player.toggleShuffle().then(settle), repeat: () => { player.toggleRepeat(); settle(); },
+      prev: () => player.prev(), next: () => player.next(), play: (v) => { setTimeout(sync, 1300); return player.setPlaying(v === "1"); }, shuffle: () => player.toggleShuffle().then(settle), repeat: () => { player.toggleRepeat(); settle(); },
       like: async () => { const it = player.item(), api = R.svc("LibraryAPI"); if (!it || player.isAd(player.state)) return; if (await isLiked(it)) await api.remove({ uris: [it.uri] }); else await api.add({ uris: [it.uri] }); },
       seek: (v) => player.seek(Number(v)),
       vol: (v) => R.svc("PlaybackAPI").setVolume(clamp(Number(v) / 100, 0, 1)),
@@ -163,7 +166,7 @@ plugins.define({
       const m = /^deck:(\w+)(?::([\s\S]*))?$/.exec(e);
       if (m && DO[m[1]]) try { await DO[m[1]](m[2]); } catch (err) { warn("панель: " + m[1], err); link.quiet("/flash?t=" + encodeURIComponent("Не получилось: " + (err.message || err))); }
     }));
-    ctx.on(player, "songchange", warm);
+    ctx.on(player, "songchange", () => { warm(); if (st.open) settle(); });   // очередь Spotify отстаёт от песни: через секунду сверяем
     let mode = "";
     ctx.on(player, "update", (s) => {
       if (st.open) sync();

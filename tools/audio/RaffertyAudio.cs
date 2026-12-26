@@ -1140,7 +1140,7 @@ namespace RaffertyAudio
     {
         const int Port = 47801;
         const string AllowedOrigin = "https://xpui.app.spotify.com";
-        public const string Version = "18";
+        public const string Version = "19";
 
         static volatile int targetPct = 100;
         static volatile EqSettings eq = new EqSettings();
@@ -1647,6 +1647,7 @@ namespace RaffertyAudio
                         if (a.TryGetValue("pos", out v)) int.TryParse(v, out pos);
                         if (a.TryGetValue("rate", out v) && (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rate) || !(rate >= 0.25 && rate <= 4))) rate = 1;
                         bool play = a.TryGetValue("play", out v) && v == "1";
+                        if (play && a.TryGetValue("load", out v) && v == "1") rate = 0;   // включена, но ещё грузится: время стоит
                         if (path == "/deck/sync") Deck.Sync(pos, play, rate, length); else if (path == "/pill/sync") Pill.Sync(pos, play, rate); else Stage.Sync2(pos, play, rate);
                     }
                     else if (path == "/fetch")

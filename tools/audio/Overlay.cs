@@ -809,6 +809,7 @@ namespace RaffertyAudio
         static readonly float[] now5 = new float[5], bar5 = new float[5];
         static readonly int[] Order = { 2, 1, 0, 3, 4 };   // бас посередине
         static Bitmap plate, frame, cover; static Layer.Canvas canvas; static bool calm;   // calm: кадр уже собран без кнопок, меняются только полоски
+        static int playAt;
         static byte[] levels = new byte[0];
         static string title = "", artist = "", key = "";
         static int basePos, baseTick; static bool playing; static double rate = 1;
@@ -861,7 +862,7 @@ namespace RaffertyAudio
         {
             if (!on) return;
             int now = Environment.TickCount;
-            Stage.Do(delegate { basePos = pos; baseTick = now; playing = play; rate = speed; Step(); });
+            Stage.Do(delegate { basePos = pos; baseTick = now; if (play == playing || now - playAt > 1200) playing = play; rate = speed; Step(); });
         }
 
         static void Step()
@@ -926,8 +927,8 @@ namespace RaffertyAudio
             int b = ButtonAt((Mouse().X - where.X) / k - PM);
             if (b < 0) { if (Deck.On) Deck.Toggle(); return; }   // щелчок мимо кнопок открывает игровую панель
             btn = b; press = 1;
-            if (b == 1) { int now = Pos(); basePos = now; baseTick = Environment.TickCount; playing = !playing; }   // не ждём ответа страницы
-            Signals.Push("pill:" + BtnDo[b]);
+            if (b == 1) { int now = Pos(); basePos = now; baseTick = playAt = Environment.TickCount; playing = !playing; }   // не ждём ответа страницы
+            Signals.Push("pill:" + BtnDo[b] + (b == 1 ? playing ? ":1" : ":0" : ""));
             Wake();
         }
 

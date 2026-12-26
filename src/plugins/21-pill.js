@@ -49,7 +49,7 @@ plugins.define({
     const style = () => send("/pill/set?" + link.query({ on: shown, ...Object.fromEntries(KEYS.map((k) => [k, ctx.get(k)])) }));
     const sync = () => {
       const s = player.state;
-      if (shown && s) send(`/pill/sync?pos=${Math.round(player.position())}&play=${s.isPaused || s.isBuffering ? 0 : 1}&rate=${s.speed || 1}`);
+      if (shown && s) send(`/pill/sync?pos=${Math.round(player.position())}&play=${s.isPaused ? 0 : 1}&load=${s.isBuffering ? 1 : 0}&rate=${s.speed || 1}`);
     };
     const cover64 = async (url) => {
       const img = new Image();
@@ -77,11 +77,11 @@ plugins.define({
     ctx.on(player, "songchange", song);
     ctx.on(player, "update", sync);
     KEYS.forEach((k) => ctx.onSetting(k, style));
-    const DO = { prev: () => player.prev(), play: () => player.toggle(), next: () => player.next() };
+    const DO = { prev: () => player.prev(), play: (v) => player.setPlaying(v === "1"), next: () => player.next() };
     ctx.onStop(link.listen((e) => {
       if (e === "online") return all();
-      const m = /^pill:(\w+)$/.exec(e);
-      if (m && DO[m[1]]) return DO[m[1]]();
+      const m = /^pill:(\w+?)(?::(\d))?$/.exec(e);
+      if (m && DO[m[1]]) { DO[m[1]](m[2]); if (m[1] === "play") setTimeout(sync, 1300); }
     }));
     ctx.onStop(() => { run++; send("/pill/set?on=0"); });
     R.pill = { toggle: () => { show(!shown); return shown; }, shown: () => shown };

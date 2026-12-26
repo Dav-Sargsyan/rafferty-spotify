@@ -197,6 +197,15 @@ player.position = () => {
 player.duration = () => Number(player.state && player.state.duration) || 0;
 player.item = () => (player.state && player.state.item) || null;
 player.toggle = () => (player.state && player.state.isPaused ? player.api.resume() : player.api.pause());
+// Точная команда вместо «переключить»: пока песня грузится, по кнопке не понять, что именно переключится
+let wantPlay = 0;
+player.setPlaying = async (on) => {
+  const my = ++wantPlay;
+  for (let i = 0; i < 3 && my === wantPlay; i++) {
+    await (on ? player.api.resume() : player.api.pause());
+    if (await until(() => my !== wantPlay || (player.state && !!player.state.isPaused === !on), 1200)) return;
+  }
+};
 player.next = () => player.api.skipToNext();
 player.prev = () => player.api.skipToPrevious();
 // Перемешивание и повтор переключаем родными кнопками: Spotify помнит их для каждого плейлиста отдельно

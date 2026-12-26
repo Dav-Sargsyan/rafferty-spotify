@@ -1,4 +1,6 @@
 {
+"Песни из игровой панели и плашки включаются и при медленной загрузке: раньше второе нажатие ставило их на паузу": "Songs from the game panel and the song bar now start on slow connections too: a second press used to pause them",
+"Если песня долго грузится, панель об этом пишет": "The panel tells you when a song is still loading",
 "нет картинки": "no picture",
 "Кнопка перемешивания в панели и на экране текстов просто включает и выключает его, без умного режима посередине": "The shuffle button in the panel and on the lyrics screen simply turns shuffle on and off, with no Smart Shuffle in between",
 "Плашка с песней читается чётче и тратит на треть меньше процессора, а под полноэкранной игрой засыпает": "The song bar is sharper, uses a third less CPU, and sleeps under fullscreen games",
