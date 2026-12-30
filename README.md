@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/themes.webp" width="100%" alt="The Island, Vinyl, 98, Commander and Risograph themes replace one another">
+  <img src="docs/themes.webp" width="100%" alt="The Island, Polar Night, Daybreak, Aura, Velvet, Lavender, Obsidian and Dusk themes replace one another">
 </p>
 
 Island, Aura, Glass and Cinema glow with the colors of the song. Dusk, Polar Night, Deep and Orchid are lit from within. Obsidian, Graphite, Velvet and Pine keep it strict and dark, while Daybreak, Lavender, Porcelain and Gallery are truly light. In Vinyl your song spins on a record. 98 and Commander bring back the computer you grew up with, and Risograph turns Spotify into a printed poster. There are 15 more color themes and one of your own, with any color, font and background picture.

@@ -19,7 +19,7 @@ html[data-raf-skin="modern"] #main-view div[style*="--background-base"]:empty { 
 
 /* Заголовки */
 html[data-raf-skin="modern"] #main-view h1, html[data-raf-skin="modern"] #main-view h2 { font-family: var(--rf-title) !important; font-weight: var(--rf-title-w) !important; letter-spacing: var(--rf-title-s) !important; }
-html[data-raf-skin="modern"] #main-view h1 { line-height: 1.08 !important; }
+html[data-raf-skin="modern"] #main-view h1 { line-height: 1.24 !important; padding-bottom: 0.06em !important; }
 
 /* Обложки и строки */
 html[data-raf-skin="modern"] [data-testid="entity-header"] img { border-radius: var(--rf-c) !important; }
