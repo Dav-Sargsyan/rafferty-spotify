@@ -2,6 +2,8 @@
 // Это стабильный слой: имена вроде --background-base не меняются от сборки к сборке,
 // в отличие от классов. Тема — это только переменные, никакого JS в рантайме.
 
+const SANS = '"Segoe UI Variable Display", "Segoe UI", var(--encore-title-font-stack, sans-serif)', SERIF = '"Sitka Display", "Sitka", "Constantia", Georgia, serif';
+
 const THEMES = [
   { id: "spotify", name: "Spotify", note: "Оригинальные цвета" },
   { id: "midnight", name: "Midnight", note: "Фирменная тема Rafferty", bg: "#0b0a14", surface: "#16142a", accent: "#a78bfa", text: "#f4f1ff", sub: "#a7a1c9" },
@@ -19,12 +21,51 @@ const THEMES = [
   { id: "matcha", name: "Matcha", note: "Зелёный чай", bg: "#0f1410", surface: "#1a2219", accent: "#9ccc65", text: "#eef5e9", sub: "#9fb39a" },
   { id: "coffee", name: "Coffee", note: "Кофе с молоком", bg: "#16110d", surface: "#241b15", accent: "#d4a373", text: "#f5ebe0", sub: "#bfa892" },
   { id: "neon", name: "Neon", note: "Киберпанк", bg: "#07070d", surface: "#12121f", accent: "#00f0ff", text: "#eafcff", sub: "#8aa6b3" },
-  // Темы с полем skin меняют не только цвета, но и весь вид Spotify (src/styles/skin-*.css)
-  { id: "island", skin: "island", name: "Остров", note: "Плеер парит над страницей, фон берётся из обложки", bg: "#15131c", surface: "#211e2b", accent: "#ffffff", text: "#ffffff", sub: "#c9c4d6" },
-  { id: "vinyl", skin: "vinyl", name: "Винил", note: "Деревянная дека, обложка крутится как пластинка", bg: "#1c1410", surface: "#2b1f17", accent: "#e8873a", text: "#f7ead8", sub: "#bfa78c" },
-  { id: "win98", skin: "win98", name: "98", note: "Окна, кнопки и панель задач из девяностых", bg: "#ffffff", surface: "#c0c0c0", accent: "#000080", text: "#000000", sub: "#3c3c3c" },
-  { id: "commander", skin: "commander", name: "Командир", note: "Синие панели, рамки и моноширинный текст", bg: "#0000a8", surface: "#000080", accent: "#fcfc54", text: "#54fcfc", sub: "#a8d8e8" },
-  { id: "riso", skin: "riso", name: "Ризограф", note: "Светлая печать в две краски, обложки проявляются под мышью", bg: "#f3f4f6", surface: "#ffffff", accent: "#ff3f86", text: "#14256e", sub: "#43529a" },
+  // Темы с полем skin меняют не только цвета, но и весь вид Spotify (src/styles/skin-*.css).
+  // skin: "modern" — общая основа, отличия в полях:
+  //   art    — фон за страницей: "cover" (обложка песни), "aura" (свет её цветов), "cinema" (она же, но только сверху), "mesh" (свои пятна света)
+  //   mesh   — пятна [x, y, радиус, цвет, сила] в долях экрана
+  //   bar    — плеер: "pill" парит, "dock" отдельной панелью, "line" полосой
+  //   r, c   — скругление панелей и обложек; title — шрифт, жирность и плотность заголовков
+  { id: "island", skin: "island", group: "song", art: "cover", name: "Остров", note: "Плеер парит над страницей, фон берётся из обложки", bg: "#15131c", surface: "#211e2b", accent: "#ffffff", text: "#ffffff", sub: "#c9c4d6" },
+  { id: "aura", skin: "modern", group: "song", name: "Аура", note: "Чёрный экран и свет в цветах играющей песни", bg: "#050506", surface: "#141416", accent: "#ffffff", text: "#ffffff", sub: "#b4b4ba",
+    art: "aura", bar: "line", barBg: "rgba(0,0,0,.35)", glass: "rgba(255,255,255,.045)", line: "rgba(255,255,255,.08)", r: 18, c: 14, gap: 8, title: [SANS, 700, "-.04em"] },
+  { id: "glass", skin: "modern", group: "song", name: "Стекло", note: "Обложка во весь экран, панели как матовое стекло", bg: "#1a1a1e", surface: "#2c2c32", accent: "#ffffff", text: "#ffffff", sub: "#dcdce2",
+    art: "cover", tone: "clear", bar: "dock", barBg: "rgba(255,255,255,.14)", glass: "rgba(255,255,255,.13)", line: "rgba(255,255,255,.2)", r: 16, c: 10, gap: 12, title: [SANS, 600, "-.03em"] },
+  { id: "cinema", skin: "modern", group: "song", name: "Кино", note: "Обложка светит сверху и уходит в темноту, как титры", bg: "#070709", surface: "#17171a", accent: "#f2f2f4", text: "#ffffff", sub: "#b8b8be",
+    art: "cinema", bar: "line", barBg: "#070709", glass: "rgba(255,255,255,.04)", line: "rgba(255,255,255,.07)", r: 12, c: 6, gap: 8, title: [SANS, 800, "-.05em"] },
+
+  { id: "dusk", skin: "modern", group: "deep", name: "Сумерки", note: "Последний свет на горизонте, заголовки с засечками", bg: "#170d1c", surface: "#2a1a30", accent: "#ffb37a", text: "#fff4ec", sub: "#dcc3c8",
+    art: "mesh", mesh: [[0.1, -0.1, 0.9, "#3c2a7a", 0.75], [0.3, 1.1, 0.8, "#b2386b", 0.6], [0.85, 1.15, 0.85, "#f08a4b", 0.62]], bar: "pill", barBg: "#241526", glass: "rgba(255,238,230,.065)", line: "rgba(255,228,214,.1)", r: 24, c: 16, gap: 10, title: [SERIF, 600, "-.02em"] },
+  { id: "polar", skin: "modern", group: "deep", name: "Полярная ночь", note: "Зелёное и фиолетовое сияние в тёмном небе", bg: "#060b18", surface: "#121c30", accent: "#7ff0cf", text: "#eefaf8", sub: "#afc6d0",
+    art: "mesh", mesh: [[0.1, 0.05, 0.7, "#5b4be0", 0.5], [0.72, -0.15, 0.75, "#1fbf9a", 0.5], [0.5, 1.2, 0.8, "#0e5a8a", 0.45]], bar: "pill", barBg: "#0e1628", glass: "rgba(220,245,255,.055)", line: "rgba(200,240,255,.1)", r: 24, c: 16, gap: 10, title: [SANS, 700, "-.04em"] },
+  { id: "deep", skin: "modern", group: "deep", name: "Глубина", note: "Свет сверху уходит в тёмную воду", bg: "#03101c", surface: "#0d2233", accent: "#6fd0ff", text: "#eef8ff", sub: "#a5c2d6",
+    art: "mesh", mesh: [[0.5, -0.25, 0.95, "#1c7fc0", 0.66], [0.05, 0.6, 0.7, "#0b3f78", 0.5], [0.95, 0.75, 0.6, "#0a5560", 0.4]], bar: "dock", barBg: "rgba(4,18,31,.55)", glass: "rgba(190,230,255,.055)", line: "rgba(180,225,255,.09)", r: 20, c: 14, gap: 10, title: [SANS, 600, "-.035em"] },
+  { id: "orchid", skin: "modern", group: "deep", name: "Орхидея", note: "Тёплый розовый и фиолетовый свет", bg: "#160818", surface: "#2b1430", accent: "#ff9ccb", text: "#fff0f7", sub: "#dcb8d0",
+    art: "mesh", mesh: [[0.95, 0, 0.8, "#c2347f", 0.6], [0, 0.4, 0.8, "#6a2bbf", 0.55], [0.55, 1.2, 0.65, "#f06a8a", 0.42]], bar: "dock", barBg: "rgba(24,8,28,.5)", glass: "rgba(255,225,245,.065)", line: "rgba(255,215,240,.11)", r: 22, c: 18, gap: 10, title: [SANS, 700, "-.04em"] },
+
+  { id: "obsidian", skin: "modern", group: "strict", name: "Обсидиан", note: "Чистый чёрный и тонкие линии, экономит OLED-экран", bg: "#000000", surface: "#101011", accent: "#ededf0", text: "#ffffff", sub: "#a2a2a8",
+    bar: "line", line: "rgba(255,255,255,.12)", panel: "#000000", r: 0, c: 4, gap: 8, title: [SANS, 600, "-.045em"] },
+  { id: "graphite", skin: "modern", group: "strict", name: "Графит", note: "Нейтральный серый, приподнятые панели, серебро", bg: "#121315", surface: "#25282b", accent: "#cfd6de", text: "#f1f3f5", sub: "#a3aab2",
+    bar: "dock", line: "rgba(255,255,255,.05)", panel: "#1b1d20", page: "#1b1d20", r: 14, c: 8, gap: 8, title: [SANS, 600, "-.03em"] },
+  { id: "velvet", skin: "modern", group: "strict", name: "Бархат", note: "Тёмный бордовый, шампань и заголовки с засечками", bg: "#16060b", surface: "#2a0f18", accent: "#e3c08a", text: "#f8ece4", sub: "#cbaaa6",
+    bar: "line", line: "rgba(227,192,138,.14)", panel: "#1c080f", r: 10, c: 3, gap: 8, title: [SERIF, 600, "-.02em"] },
+  { id: "pine", skin: "modern", group: "strict", name: "Хвоя", note: "Глубокий зелёный и тёплая латунь", bg: "#0a1612", surface: "#182c24", accent: "#d8b36a", text: "#eef3ec", sub: "#a6baad",
+    bar: "dock", line: "rgba(216,179,106,.1)", panel: "#10201a", page: "#0d1b16", r: 18, c: 12, gap: 10, title: [SANS, 700, "-.035em"] },
+
+  { id: "daybreak", skin: "modern", group: "light", name: "Рассвет", note: "Светлое небо, голубой переходит в персиковый", bg: "#e3ebf8", surface: "#ffffff", accent: "#2f5bea", text: "#131a2b", sub: "#475270",
+    art: "mesh", mesh: [[0.05, -0.1, 0.8, "#a4c5ff", 0.85], [0.98, 0.95, 0.85, "#ffcdb2", 0.95], [0.5, 1.2, 0.7, "#ffb5c8", 0.6], [0.55, 0.3, 0.55, "#f8fbff", 0.8]], bar: "pill", barBg: "#fbfcff", glass: "rgba(255,255,255,.52)", line: "rgba(255,255,255,.75)", r: 24, c: 16, gap: 10, title: [SANS, 700, "-.04em"] },
+  { id: "lavender", skin: "modern", group: "light", name: "Лаванда", note: "Мягкий сиреневый свет, тёмный текст", bg: "#ebe6f8", surface: "#ffffff", accent: "#6a3fd6", text: "#1d1533", sub: "#544a70",
+    art: "mesh", mesh: [[0, 0.1, 0.8, "#c9b6ff", 0.8], [1, 0.1, 0.7, "#f8cbe7", 0.85], [0.7, 1.15, 0.8, "#b9d3ff", 0.8]], bar: "dock", barBg: "rgba(255,255,255,.6)", glass: "rgba(255,255,255,.5)", line: "rgba(255,255,255,.7)", r: 20, c: 14, gap: 10, title: [SERIF, 600, "-.02em"] },
+  { id: "porcelain", skin: "modern", group: "light", name: "Фарфор", note: "Белые панели и кобальтовый синий", bg: "#eaeef6", surface: "#ffffff", accent: "#1746d1", text: "#0e1526", sub: "#535d77",
+    bar: "dock", line: "rgba(23,70,209,.09)", panel: "#ffffff", page: "#ffffff", r: 16, c: 10, gap: 10, title: [SANS, 700, "-.04em"] },
+  { id: "gallery", skin: "modern", group: "light", name: "Галерея", note: "Спокойные светлые стены, тонкие заголовки, всё внимание обложкам", bg: "#e6e7e9", surface: "#f6f6f7", accent: "#111214", text: "#111214", sub: "#565a60",
+    bar: "pill", barBg: "#fbfbfc", line: "rgba(17,18,20,.06)", panel: "#e6e7e9", r: 6, c: 2, gap: 8, title: [SANS, 300, "-.045em"] },
+
+  { id: "vinyl", skin: "vinyl", group: "odd", name: "Винил", note: "Деревянная дека, обложка крутится как пластинка", bg: "#1c1410", surface: "#2b1f17", accent: "#e8873a", text: "#f7ead8", sub: "#bfa78c" },
+  { id: "riso", skin: "riso", group: "odd", name: "Ризограф", note: "Светлая печать в две краски, обложки проявляются под мышью", bg: "#f3f4f6", surface: "#ffffff", accent: "#ff3f86", text: "#14256e", sub: "#43529a" },
+  { id: "win98", skin: "win98", group: "odd", name: "98", note: "Окна, кнопки и панель задач из девяностых", bg: "#ffffff", surface: "#c0c0c0", accent: "#000080", text: "#000000", sub: "#3c3c3c" },
+  { id: "commander", skin: "commander", group: "odd", name: "Командир", note: "Синие панели, рамки и моноширинный текст", bg: "#0000a8", surface: "#000080", accent: "#fcfc54", text: "#54fcfc", sub: "#a8d8e8" },
   { id: "custom", name: "Своя", note: "Свои цвета: фон, панели, акцент, текст" },
 ];
 
@@ -97,6 +138,7 @@ function themeCss(t) {
   return neutral + `
 :root{--raf-accent:${t.accent};--raf-accent-rgb:${color.hexToRgb(t.accent).join(",")};--raf-bg:${t.bg};--raf-surface:${t.surface};--raf-text:${t.text};--raf-sub:${t.sub};--raf-on-accent:${color.onColor(t.accent)};}
 .encore-dark-theme,.encore-dark-theme .encore-base-set,.encore-dark-theme .encore-app-frame-set{${varsToCss(p.base)}}
+${t.page ? `.encore-dark-theme #main-view,.encore-dark-theme #main-view .encore-base-set{--background-base:${t.page} !important;}` : ""}
 .encore-dark-theme .encore-bright-accent-set{${varsToCss(p.accentSet)}}
 body,#main{background-color:${t.bg} !important;}
 ::selection{background:${color.rgba(t.accent, 0.35)};}
@@ -177,7 +219,7 @@ const markWallClear = () => {
 R.watch("#main-view", markWallClear);
 themes.on("change", markWallClear);
 
-// «Остров» показывает за страницей обложку, а Spotify кладёт под содержимое сплошную подложку (на
+// Темы с полем art показывают за страницей картинку, а Spotify кладёт под содержимое сплошную подложку (на
 // странице исполнителя, в правой панели). Классы у неё меняются от версии к версии, поэтому узнаём
 // её по виду: сплошной цвет во всю ширину. Карточки уже, липкие шапки должны закрывать список — их не трогаем.
 const clearPlates = (root, box, depth = 0) => {
@@ -193,16 +235,16 @@ const clearPlates = (root, box, depth = 0) => {
   }
 };
 // Верхние строки страницы и панели повторяют фон: кладём картинку так, чтобы она совпала с той, что позади
-let artSize = null, artBox = null;
+let artGlass = "rgba(255,255,255,.07)", artSize = null, artBox = null;
 const ART_BARS = ['#main-view [data-testid="topbar"] > div:first-child', "#Desktop_PanelContainer_Id [data-npv-root] > div:first-child"];
 const seatArt = () => {
-  const on = artSize && document.documentElement.dataset.rafSkin === "island" && !document.documentElement.hasAttribute("data-raf-wall");
+  const on = artSize && "rafArt" in document.documentElement.dataset && !document.documentElement.hasAttribute("data-raf-wall");
   if (!on) { for (const s of ART_BARS) { const el = document.querySelector(s); if (el) el.style.removeProperty("background-image"); } return; }
   const k = Math.max(innerWidth / artSize[0], innerHeight / artSize[1]), w = artSize[0] * k, hh = artSize[1] * k;
   const bars = ART_BARS.map((s) => document.querySelector(s)).filter(Boolean), at = bars.map((el) => el.getBoundingClientRect());
   bars.forEach((el, i) => {
     // У панели поверх картинки то же стекло, что у неё самой
-    el.style.setProperty("background-image", (el.closest("#Desktop_PanelContainer_Id") ? "linear-gradient(rgba(255,255,255,.07),rgba(255,255,255,.07))," : "") + `url("${artBlob}")`, "important");
+    el.style.setProperty("background-image", (el.closest("#Desktop_PanelContainer_Id") ? `linear-gradient(${artGlass},${artGlass}),` : "") + `url("${artBlob}")`, "important");
     el.style.setProperty("--art-size", `${w.toFixed(1)}px ${hh.toFixed(1)}px`);
     el.style.setProperty("--art-at", `${((innerWidth - w) / 2 - at[i].left).toFixed(1)}px ${((innerHeight - hh) / 2 - at[i].top).toFixed(1)}px`);
   });
@@ -213,7 +255,7 @@ const seatLater = () => { clearTimeout(seatT); seatT = setTimeout(seatArt, 120);
 window.addEventListener("resize", seatLater, { passive: true });
 const plates = {};
 const plateWatch = (sel) => R.watch(sel, (el) => {
-  if (document.documentElement.dataset.rafSkin !== "island") { plates[sel] = null; return; }
+  if (!("rafArt" in document.documentElement.dataset)) { plates[sel] = null; return; }
   const path = (R.platform && R.platform.getHistory && (R.platform.getHistory().location || {}).pathname) || "", now = performance.now();
   let p = plates[sel];
   if (!p || p.el !== el || p.path !== path || p.first !== el.firstElementChild) {
@@ -268,31 +310,82 @@ themes.setWallCover = (url) => {
   themes.paintArt();
 };
 
-// Фон «Острова»: обложка, размытая один раз в маленьком canvas. Живой CSS-фильтр на весь экран
-// пересчитывался бы видеокартой в каждом кадре прокрутки.
+// Фон тем с полем art рисуем один раз в маленьком canvas: для обложки — на песню, для своих пятен света —
+// на тему. Живой CSS-фильтр на весь экран пересчитывался бы видеокартой в каждом кадре прокрутки.
 // Картинку раскодирует и сжимает браузер в фоне, а ставим её прямо на элементы: новая таблица стилей
 // на каждую песню заставляла бы пересчитывать страницу.
-let artUrl = null, artEl = null, artBlob = "", artRun = 0;
+let artKey = null, artEl = null, artBlob = "", artRun = 0;
+const blob = (g, w, hh, [x, y, r, hex, a]) => {
+  const R = r * w, c = g.createRadialGradient(x * w, y * hh, 0, x * w, y * hh, R), rgb = color.hexToRgb(hex).join(",");
+  // Плавное затухание: у обычного градиента виден край пятна
+  for (const [s, k] of [[0, 1], [0.2, 0.86], [0.4, 0.58], [0.6, 0.29], [0.8, 0.08], [1, 0]]) c.addColorStop(s, `rgba(${rgb},${(a * k).toFixed(3)})`);
+  g.fillStyle = c; g.fillRect(0, 0, w, hh);
+};
+// Мелкое зерно: без него большие тёмные переходы ложатся ступеньками. Одна плитка на все темы
+let grainUrl = "";
+const grain = async () => {
+  if (grainUrl) return grainUrl;
+  const n = new OffscreenCanvas(128, 128), m = n.getContext("2d", { willReadFrequently: true }), d = m.createImageData(128, 128);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() < 0.5 ? 0 : 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = Math.random() * 7; }
+  m.putImageData(d, 0, 0);
+  return (grainUrl = URL.createObjectURL(await n.convertToBlob({ type: "image/png" })));
+};
+// Два заметных и непохожих цвета обложки
+const coverLights = (g) => {
+  const d = g.getImageData(0, 0, 12, 12).data, px = [];
+  for (let i = 0; i < d.length; i += 4) { const r = d[i], y = d[i + 1], b = d[i + 2], hi = Math.max(r, y, b), lo = Math.min(r, y, b); px.push({ c: [r, y, b], s: (hi ? (hi - lo) / hi : 0) * 0.75 + hi / 255 * 0.35 }); }
+  px.sort((a, b) => b.s - a.s);
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), one = px[0].c, two = (px.find((p) => far(p.c, one) > 110) || px[px.length >> 1]).c;
+  return [one, two].map((c) => { const k = 205 / Math.max(60, ...c); return "#" + c.map((v) => Math.min(255, Math.round(v * k)).toString(16).padStart(2, "0")).join(""); });
+};
 themes.paintArt = async () => {
-  const url = wallCover, my = ++artRun;
-  if (!url || url === artUrl || document.documentElement.dataset.rafSkin !== "island" || themes.look().bgMode !== "theme") return;
+  const t = themes.resolve(themes.currentId()), url = t.art === "mesh" ? "" : wallCover, my = ++artRun, key = t.id + " " + url;
+  if (!t.art || (t.art !== "mesh" && !url) || key === artKey || themes.look().bgMode !== "theme") return;
   try {
-    const pic = await createImageBitmap(await (await fetch(url)).blob(), { resizeWidth: 110, resizeHeight: 110, resizeQuality: "medium" });
-    if (my !== artRun) return pic.close();
-    const c = new OffscreenCanvas(192, 120), g = c.getContext("2d", { willReadFrequently: true });
-    g.filter = "blur(6.5px) saturate(1.6) brightness(0.5)";
-    g.drawImage(pic, -14, -50, 220, 220); pic.close();
-    const next = URL.createObjectURL(await c.convertToBlob({ type: "image/webp", quality: 0.92 })), ready = new Image();
+    let c, g;
+    if (t.art === "cover") {
+      const pic = await createImageBitmap(await (await fetch(url)).blob(), { resizeWidth: 110, resizeHeight: 110, resizeQuality: "medium" });
+      if (my !== artRun) return pic.close();
+      c = new OffscreenCanvas(192, 120); g = c.getContext("2d", { willReadFrequently: true });
+      // «Стекло» светлее «Острова», но белая обложка не должна съесть белый текст
+      let light = 0.5;
+      if (t.tone === "clear") { g.drawImage(pic, 0, 0, 8, 8); const d = g.getImageData(0, 0, 8, 8).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; light = clamp(78 / (s / 64 + 1), 0.36, 0.85); }
+      g.filter = `blur(6.5px) saturate(${t.tone === "clear" ? 1.35 : 1.6}) brightness(${light.toFixed(2)})`;
+      g.drawImage(pic, -14, -50, 220, 220); pic.close();
+    } else {
+      c = new OffscreenCanvas(240, 150); g = c.getContext("2d", { willReadFrequently: true });
+      let mesh = t.mesh || [];
+      g.fillStyle = t.bg; g.fillRect(0, 0, 240, 150);
+      if (t.art === "aura") {
+        const pic = await createImageBitmap(await (await fetch(url)).blob(), { resizeWidth: 12, resizeHeight: 12, resizeQuality: "medium" });
+        if (my !== artRun) return pic.close();
+        g.drawImage(pic, 0, 0); pic.close();
+        const [a, b] = coverLights(g);
+        g.fillStyle = t.bg; g.fillRect(0, 0, 240, 150);
+        mesh = [[0.12, -0.05, 0.62, a, 0.5], [0.95, 0.95, 0.6, b, 0.42], [0.6, -0.3, 0.45, b, 0.28]];
+      }
+      if (t.art === "cinema") {
+        const pic = await createImageBitmap(await (await fetch(url)).blob(), { resizeWidth: 120, resizeHeight: 120, resizeQuality: "medium" });
+        if (my !== artRun) return pic.close();
+        g.filter = "blur(11.5px) saturate(1.5) brightness(0.62)"; g.drawImage(pic, -30, -105, 300, 300); g.filter = "none"; pic.close();
+        const f = g.createLinearGradient(0, 0, 0, 150), rgb = color.hexToRgb(t.bg).join(",");
+        for (const [s, a] of [[0, 0], [0.18, 0.12], [0.36, 0.45], [0.54, 0.8], [0.72, 0.96], [0.85, 1]]) f.addColorStop(s, `rgba(${rgb},${a})`);
+        g.fillStyle = f; g.fillRect(0, 0, 240, 150);
+      }
+      for (const m of mesh) blob(g, 240, 150, m);
+    }
+    const size = [c.width, c.height], next = URL.createObjectURL(await c.convertToBlob({ type: "image/webp", quality: t.art === "cover" ? 0.92 : 1 })), ready = new Image();
     ready.src = next; await ready.decode();   // меняем, когда картинка готова: без чёрного кадра между песнями
+    const dust = t.art === "cover" ? "" : await grain();
     if (my !== artRun) return URL.revokeObjectURL(next);
     const old = artBlob;
-    artUrl = url; artBlob = next; artSize = [192, 120];
+    artKey = key; artBlob = next; artSize = size; artGlass = t.glass || "rgba(255,255,255,.07)";
     if (!artEl) artEl = h("div", { id: "raf-art", "aria-hidden": "true" });
     if (!artEl.isConnected) document.body.prepend(artEl);
-    artEl.style.backgroundImage = `url("${next}")`;
+    artEl.style.background = `${dust ? `url("${dust}") 0 0 / 128px 128px repeat,` : ""}url("${next}") center / cover no-repeat`;
     seatArt();
     if (old) setTimeout(() => URL.revokeObjectURL(old), 3000);
-  } catch (e) { warn("фон «Острова»", e); }
+  } catch (e) { warn("фон темы", e); }
 };
 
 // Метки для тем: по ним стили находят панель плеера и правую панель без дорогих :has()
@@ -302,7 +395,7 @@ watch("#Desktop_PanelContainer_Id", (el) => {
   const root = el.closest('[data-testid="root"]');
   let col = el;
   while (root && col && col.parentElement && col.parentElement.parentElement !== root) col = col.parentElement;
-  if (root && col) mark(col.firstElementChild, "side");
+  if (root && col) { mark(col.firstElementChild, "side"); mark(col, "sidebox"); }
 });
 
 themes.resolve = (id) => {
@@ -319,6 +412,13 @@ themes.resolve = (id) => {
     text,
     sub: c.sub || color.mix(text, c.bg, 0.38),
   };
+};
+
+// Значения темы для skin-modern.css
+const modernCss = (t, light) => {
+  const card = light ? (t.art ? "rgba(255,255,255,.5)" : color.mix(t.panel, t.text, 0.045)) : t.art ? "rgba(255,255,255,.07)" : t.surface, [font, weight, space] = t.title;
+  const v = { r: t.r + "px", c: t.c + "px", cs: Math.min(t.c, 10) + "px", gap: t.gap + "px", line: t.line, panel: t.art ? t.glass : t.panel, page: t.page || t.bg, card, bar: t.barBg || t.panel, shade: light ? "rgba(20,26,45,.2)" : "rgba(0,0,0,.45)", title: font, "title-w": weight, "title-s": space };
+  return `html{${Object.entries(v).map(([k, x]) => `--rf-${k}:${x};`).join("")}}`;
 };
 
 let coverAccent = null;
@@ -338,10 +438,11 @@ themes.apply = (id = themes.currentId()) => {
   const root = document.documentElement;
   const skin = base.skin || "";
   skin ? (root.dataset.rafSkin = skin) : delete root.dataset.rafSkin;
+  for (const [k, v] of [["rafArt", base.art], ["rafBar", base.bar], ["rafTheme", skin === "modern" ? base.id : ""]]) v ? (root.dataset[k] = v) : delete root.dataset[k];
   L.bgMode !== "theme" ? (root.dataset.rafWall = "") : delete root.dataset.rafWall;
   const light = !!base.bg && color.lum(base.bg) > 0.4;
   root.toggleAttribute("data-raf-light", light);
-  addStyle("skin", (light ? STYLES.light : "") + (skin ? STYLES["skin-" + skin] || "" : ""));
+  addStyle("skin", (light ? STYLES.light : "") + (base.art ? STYLES["skin-art"] : "") + (skin ? STYLES["skin-" + skin] || "" : "") + (skin === "modern" ? modernCss(base, light) : ""));
   addStyle("user-css", L.css || "");
   themes.emit("change", id);
   themes.paintArt();

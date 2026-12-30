@@ -317,7 +317,13 @@ function themePreview(t) {
   const p = themes.resolve(t.id);
   const isOrig = !p.bg;
   const v = isOrig ? { bg: "#121212", surface: "#1f1f1f", accent: "#1ed760", text: "#ffffff", sub: "#b3b3b3" } : p;
-  return h("div", { class: "raf-theme-preview" + (t.skin ? " is-" + t.skin : ""), style: { "--p-bg": v.bg, "--p-surface": v.surface, "--p-accent": v.accent, "--p-text": v.text, "--p-sub": v.sub } },
+  const rgba = (hex, a) => `rgba(${color.hexToRgb(hex).join(",")},${a})`;
+  // Пятна света рисуем теми же цветами, что и настоящий фон
+  const lights = t.mesh || (t.art === "aura" ? [[0.12, 0, 0.6, "#ff7a45", 0.5], [0.95, 0.95, 0.6, "#3f7bff", 0.45]] : null);
+  const own = t.skin !== "modern" ? {} : {
+    "--p-wall": lights ? lights.map(([x, y, r, c, a]) => `radial-gradient(circle at ${x * 100}% ${y * 100}%, ${rgba(c, a)}, ${rgba(c, a * 0.55)} ${r * 45}%, ${rgba(c, 0)} ${r * 100}%)`).join(",") : "none",
+    "--p-panel": t.art ? t.glass : t.panel, "--p-page": t.art ? "transparent" : t.page || t.bg, "--p-line": t.line, "--p-barbg": t.barBg || t.panel, "--p-r": (t.r / 30).toFixed(2) + "em", "--p-c": (t.c / 24).toFixed(2) + "em", "--p-gap": (t.gap / 22).toFixed(2) + "em" };
+  return h("div", { class: "raf-theme-preview" + (t.skin ? " is-" + t.skin : "") + (t.skin === "modern" ? ` is-bar-${t.bar} is-art-${t.art || "none"}` : ""), style: { ...own, "--p-bg": v.bg, "--p-surface": v.surface, "--p-accent": v.accent, "--p-text": v.text, "--p-sub": v.sub } },
     h("div", { class: "raf-tp-side" }, h("i"), h("i"), h("i")),
     h("div", { class: "raf-tp-main" }, h("b"), h("i"), h("i"), h("div", { class: "raf-tp-row" }, h("span"), h("span"), h("span"))),
     h("div", { class: "raf-tp-bar" }, h("span", { class: "raf-tp-play" }), h("span", { class: "raf-tp-progress" })));
@@ -327,9 +333,9 @@ function pageThemes() {
   const cur = themes.currentId();
   const pick = (t) => () => { themes.set(t.id); hub.render(); };
   // Темы, которые переделывают весь Spotify: показываем, каким он станет
-  const skins = h("div", { class: "raf-skins" }, themes.list.filter((t) => t.skin).map((t) =>
+  const skins = (group) => h("div", { class: "raf-skins" }, themes.list.filter((t) => t.group === group).map((t) =>
     h("button", { class: "raf-skin" + (t.id === cur ? " is-active" : ""), "aria-pressed": String(t.id === cur), onClick: pick(t) },
-      themePreview(t), h("b", null, t.name), h("span", null, t.note))));
+      themePreview(t), h("b", t.title ? { style: { fontFamily: t.title[0], fontWeight: Math.max(400, t.title[1]) } } : null, t.name), h("span", null, t.note))));
   // Только цвета: плитка в цветах самой темы
   const swatches = h("div", { class: "raf-swatches" }, themes.list.filter((t) => !t.skin).map((t) => {
     const r = themes.resolve(t.id);
@@ -432,7 +438,8 @@ function pageThemes() {
     ui.toggle(settings.get("theme:pageColors", false), (v) => settings.set("theme:pageColors", v)));
 
   return h("div", { class: "raf-page is-wide is-split" },
-    h("section", { class: "raf-section is-full" }, h("h2", null, "Меняют весь Spotify"), skins),
+    [["song", "Меняются вместе с песней"], ["deep", "Глубокий свет"], ["strict", "Строгие"], ["light", "Светлые"], ["odd", "Необычные"]].map(([g, name]) =>
+      h("section", { class: "raf-section is-full" }, h("h2", null, name), skins(g))),
     h("section", { class: "raf-section is-full" }, h("h2", null, "Только цвета"), swatches),
     h("section", { class: "raf-section" }, h("h2", null, "Своя тема"), customRow),
     h("section", { class: "raf-section" }, h("h2", null, "Фон и шрифт"), bgSection),

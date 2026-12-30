@@ -14,7 +14,7 @@
 
 <br>
 
-<h2 align="center">Five looks for one Spotify</h2>
+<h2 align="center">Twenty looks for one Spotify</h2>
 
 <p align="center">
   Themes change the whole window, not just the colors.
@@ -24,7 +24,7 @@
   <img src="docs/themes.webp" width="100%" alt="The Island, Vinyl, 98, Commander and Risograph themes replace one another">
 </p>
 
-Island glows with the colors of the cover. In Vinyl your song spins on a record. 98 and Commander bring back the computer you grew up with, and Risograph turns Spotify into a printed poster. There are 15 more color themes and one of your own, with any color, font and background picture.
+Island, Aura, Glass and Cinema glow with the colors of the song. Dusk, Polar Night, Deep and Orchid are lit from within. Obsidian, Graphite, Velvet and Pine keep it strict and dark, while Daybreak, Lavender, Porcelain and Gallery are truly light. In Vinyl your song spins on a record. 98 and Commander bring back the computer you grew up with, and Risograph turns Spotify into a printed poster. There are 15 more color themes and one of your own, with any color, font and background picture.
 
 <br>
 

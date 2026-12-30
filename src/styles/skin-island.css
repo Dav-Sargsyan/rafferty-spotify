@@ -1,34 +1,5 @@
-/* ===== Остров: плеер парит над страницей, фон — обложка трека ===== */
-html[data-raf-skin="island"] body::before {
-  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: #15131c center / cover no-repeat;
-  transform: translateZ(0);
-}
-#raf-art { display: none; }
-html[data-raf-skin="island"]:not([data-raf-wall]) #raf-art { display: block; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: center / cover no-repeat; transform: translateZ(0); }
-/* Картинку фона ставит themes.paintArt: размытие считается один раз на песню, а не в каждом кадре */
-html[data-raf-skin="island"] #main { position: relative; z-index: 0; background: transparent !important; }
-html[data-raf-skin="island"] [data-testid="root"] > div:first-child { background: transparent; --panel-gap: 10px !important; }
-html[data-raf-skin="island"] #global-nav-bar,
-html[data-raf-skin="island"] #main-view,
-html[data-raf-skin="island"] #main-view main div[style*="background-color"] { background: transparent !important; }
+/* ===== Остров: плеер парит над страницей, фон — обложка трека (общая часть — skin-art.css) ===== */
 html[data-raf-skin="island"] #main-view { border-radius: 26px; }
-html[data-raf-skin="island"] #main-view [data-testid="entity-header"] > div:first-child,
-html[data-raf-skin="island"] #main-view div[style*="--background-base"]:empty { background: none !important; }
-html[data-raf-skin="island"] .raf-plate { background-color: transparent !important; background-image: none !important; }
-/* Фото исполнителя Spotify закрепляет за страницей, при прокрутке закрашивает тёмным и прячет под подложку.
-   Подложки у темы нет, поэтому фото снизу переходит в фон, а при прокрутке уезжает вместе со страницей и тает.
-   Двигает его сама прокрутка (animation-timeline), без скриптов */
-html[data-raf-skin="island"] #main-view [data-testid="overscroll-background"] { display: none !important; }
-html[data-raf-skin="island"] #main-view [data-testid="background-image"] + div::after { content: none !important; }
-html[data-raf-skin="island"] #main-view :is([data-testid="background-image"], [data-testid="background-image"] + div) {
-  -webkit-mask-image: linear-gradient(#000 35%, transparent 88%); mask-image: linear-gradient(#000 35%, transparent 88%);
-  animation: raf-hero-away linear both !important; animation-timeline: --main-view-scroll !important; animation-range: 0 38vh !important;
-}
-@keyframes raf-hero-away { to { opacity: 0; translate: 0 -38vh; } }
-/* Верхняя строка закрывает список под собой, но рисует тот же фон, что и вся страница: шва не видно.
-   Место картинки считает seatArt. Не background-attachment: fixed: с ним прокрутка идёт через процессор */
-html[data-raf-skin="island"] #main-view [data-testid="topbar"] > div:first-child { background: #15131c var(--art-at, center) / var(--art-size, cover) no-repeat !important; border-radius: 26px 26px 0 0; }
 html[data-raf-skin="island"] #main-view [data-testid="entity-header"] h1 { font-weight: 900; letter-spacing: -0.045em; word-spacing: 0.12em; }
 html[data-raf-skin="island"] [data-testid="entity-header"] img { border-radius: 24px !important; }
 
@@ -38,12 +9,6 @@ html[data-raf-skin="island"] [data-raf-el="side"]:not(#_) {
   background: rgba(255, 255, 255, 0.07) !important; border-radius: 26px; overflow: hidden;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
-html[data-raf-skin="island"] #Desktop_LeftSidebar_Id nav > div, html[data-raf-skin="island"] #Desktop_LeftSidebar_Id .YourLibraryX,
-html[data-raf-skin="island"] #Desktop_PanelContainer_Id,
-html[data-raf-skin="island"] #Desktop_PanelContainer_Id::before,
-html[data-raf-skin="island"] #Desktop_PanelContainer_Id > div { background: transparent !important; }
-/* Строка с названием сверху панели: под неё уезжает содержимое, поэтому рисует фон страницы и то же стекло */
-html[data-raf-skin="island"] #Desktop_PanelContainer_Id [data-npv-root] > div:first-child { background-size: auto, var(--art-size, cover) !important; background-position: 0 0, var(--art-at, center) !important; background-repeat: repeat, no-repeat !important; }
 html[data-raf-skin="island"] #Desktop_LeftSidebar_Id [role="grid"],
 html[data-raf-skin="island"] #Desktop_PanelContainer_Id [data-overlayscrollbars-viewport] > div { padding-bottom: 104px; }
 /* Высота страницы у Spotify постоянная, содержимое из неё выходит: запас под плеер нужен после содержимого */
@@ -72,7 +37,4 @@ html[data-raf-skin="island"] [data-testid="now-playing-bar"] { background: none 
 html[data-raf-skin="island"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"],
 html[data-raf-skin="island"] [data-testid="now-playing-bar"] [data-testid="cover-art-container"] * { border-radius: 50% !important; }
 html[data-raf-skin="island"] [data-testid="cover-art-slot"] img { border-radius: 22px !important; }
-html[data-raf-skin="island"] #main-view main section > div { background-color: transparent !important; }
 html[data-raf-skin="island"] #Desktop_PanelContainer_Id section { background-color: rgba(255,255,255,.07) !important; border-radius: 18px; }
-/* Затемнение по краям каруселей рассчитано на чёрную страницу: поверх обложки оно видно пятном */
-html[data-raf-skin="island"] div:has(> [data-testid="carousel-scroller"])::before, html[data-raf-skin="island"] div:has(> [data-testid="carousel-scroller"])::after { background: none !important; }
