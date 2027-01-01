@@ -68,7 +68,7 @@ ui.row = (label, hint, control) => h("div", { class: "raf-setting" }, h("div", {
 ui.release = (x, { sub, onOpen } = {}) => h("div", { class: "raf-rel" },
   h("button", { class: "raf-rel-open", title: x.name, onClick: () => { if (onOpen) onOpen(); R.navigate(x.uri); } },
     x.cover ? h("img", { src: x.cover, alt: "", loading: "lazy", decoding: "async" }) : h("i"), h("b", null, x.name), h("span", null, sub)),
-  h("button", { class: "raf-rel-play", "aria-label": "Включить «" + x.name + "»", title: "Включить", onClick: () => player.api.play({ uri: x.uri }, {}, {}).catch((e) => R.toast("Не получилось включить: " + e.message, { kind: "err" })) }, icon("play", 18)));
+  h("button", { class: "raf-rel-play", "aria-label": "Включить «" + x.name + "»", title: "Включить «" + x.name + "»", onClick: () => player.api.play({ uri: x.uri }, {}, {}).catch((e) => R.toast("Не получилось включить: " + e.message, { kind: "err" })) }, icon("play", 18)));
 ui.relType = (t) => (/SINGLE/i.test(t) ? "сингл" : /EP/i.test(t) ? "EP" : /COMPIL/i.test(t) ? "сборник" : "альбом");
 
 // Выбор плейлиста. first — дополнительные строки сверху: [[значение, название]]

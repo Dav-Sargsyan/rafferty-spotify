@@ -21,7 +21,7 @@ plugins.define({
     const keyName = (k, mode) => {
       if (!(k >= 0)) return "";
       const f = ctx.get("notes");
-      return f === "en" ? NOTE_EN[k] + (mode ? "" : "m") : f === "camelot" ? CAM[mode ? 1 : 0][k] + (mode ? "B" : "A") : `${RU[k]} ${mode ? "мажор" : "минор"}`;
+      return f === "en" ? NOTE_EN[k] + (mode ? "" : "m") : f === "camelot" ? CAM[mode ? 1 : 0][k] + (mode ? "B" : "A") : `${(LANG === "en" ? NOTE_EN : RU)[k]} ${mode ? "мажор" : "минор"}`;
     };
     const cache = new Map();
     const get = (id) => {

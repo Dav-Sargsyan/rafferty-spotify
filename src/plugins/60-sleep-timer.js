@@ -83,7 +83,7 @@ plugins.define({
         h("div", { class: "raf-row" },
           [15, 30, 45, 60, 90].map((m) => ui.button(m + " мин", () => startIn(m))),
           ui.button("Конец трека", endOfTrack),
-          ui.button("Отменить", clear, { kind: "danger" })));
+          ui.button("Отменить таймер", clear, { kind: "danger" })));
     };
   },
 });
